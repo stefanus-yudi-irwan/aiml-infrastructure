@@ -55,6 +55,24 @@ func (v *CollectionConfig) Validate() error {
 		}
 	}
 
+	if v.DataFields == nil {
+		return errors.New("data field need to have configuration")
+	}
+
+	for _, dataFields := range v.DataFields {
+		if err := dataFields.Validate(); err != nil {
+			return err
+		}
+	}
+
+	if v.SparseEmbeddingFields != nil {
+		for _, embeddingField := range v.SparseEmbeddingFields {
+			if err := embeddingField.Validate(); err != nil {
+				return err
+			}
+		}
+	}
+
 	return nil
 }
 
@@ -138,6 +156,13 @@ func toQdrantDistance(distanceType DistanceType) qdrant.Distance {
 type DataFieldConfig struct {
 	Name string
 	Type DataFieldType
+}
+
+func (v *DataFieldConfig) Validate() error {
+	if v.Name == "" {
+		return errors.New("data field name cannot be empty")
+	}
+	return nil
 }
 
 type DataFieldType string

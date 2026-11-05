@@ -43,6 +43,7 @@ var RegisteredDenseEmbedding = map[DenseEmbeddingName]struct{}{
 type SparseEmbedding struct {
 	Indices []uint32  `json:"indices"`
 	Values  []float32 `json:"values"`
+	Length  uint32    `json:"length"`
 }
 
 func (d *SparseEmbedding) Validate() error {

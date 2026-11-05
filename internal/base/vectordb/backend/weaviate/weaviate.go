@@ -270,7 +270,7 @@ func (v *VectorDBConnector) Upsert(ctx context.Context, collection string, data 
 		}
 	}
 
-	// Check whether the object already exists.
+	// check whether the object already exists
 	isExists, err := v.IsKeyExists(ctx, collection, data.ID)
 	if err != nil {
 		return v.error(err,
@@ -279,7 +279,7 @@ func (v *VectorDBConnector) Upsert(ctx context.Context, collection string, data 
 		)
 	}
 
-	// Both embedding and metadata are present.
+	// both embedding and metadata are present
 	if hasVectors && hasMetadata {
 		if isExists {
 			err = v.client.Data().Updater().
