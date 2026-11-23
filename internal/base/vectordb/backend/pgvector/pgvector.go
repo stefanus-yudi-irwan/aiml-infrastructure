@@ -92,7 +92,7 @@ func (v *VectorDBConnector) CreateCollection(ctx context.Context, collectionConf
 	if err != nil {
 		return v.error(err,
 			"CreateCollection-001",
-			fmt.Sprintf("fail to create collection: %s", collectionConfig.CollectionName))
+			fmt.Sprintf("fail to create collection: %s", collectionConfig.Name))
 	}
 
 	return nil

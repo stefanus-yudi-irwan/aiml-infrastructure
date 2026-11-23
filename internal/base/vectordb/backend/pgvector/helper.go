@@ -13,7 +13,7 @@ import (
 
 func createCollectionQuery(collectionConfig CollectionConfig) (string, error) {
 
-	collectionName := strings.Split(collectionConfig.CollectionName, ".")
+	collectionName := strings.Split(collectionConfig.Name, ".")
 
 	schemaName := pgx.Identifier{collectionName[0]}.Sanitize()
 	tableName := pgx.Identifier{collectionName[0], collectionName[1]}.Sanitize()

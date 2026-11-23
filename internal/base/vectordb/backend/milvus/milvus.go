@@ -1,12 +1,9 @@
 package milvus
 
 import (
-	"aiml-infrastructure/internal/base/vectordb"
 	"context"
-	"encoding/json"
 	"fmt"
 
-	"github.com/milvus-io/milvus/client/v2/index"
 	"github.com/milvus-io/milvus/client/v2/milvusclient"
 )
 
@@ -19,10 +16,11 @@ type VectorDBConnector struct {
 	client *milvusclient.Client
 }
 
-func NewVectorDBConnector(ctx context.Context, config VectorDBConnectorConfig) (*VectorDBConnector, error) {
-	client, err := milvusclient.New(ctx, &milvusclient.ClientConfig{
-		Address: config.Address,
-	})
+func NewVectorDBConnector(config VectorDBConnectorConfig) (*VectorDBConnector, error) {
+	client, err := milvusclient.New(context.Background(),
+		&milvusclient.ClientConfig{
+			Address: config.Address,
+		})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create milvus client: %w", err)
 	}
@@ -36,188 +34,385 @@ func (v *VectorDBConnector) error(err error, method string, params ...interface{
 	return fmt.Errorf("VectorDBConnector.(%v)(%v) %w", method, params, err)
 }
 
-func (v *VectorDBConnector) CreateCollection(ctx context.Context, config CollectionConfig) error {
-	collectionOption := createCollectionOption(config)
-	if err := v.client.CreateCollection(ctx, collectionOption); err != nil {
-		return v.error(err, "CreateCollection-001", fmt.Sprintf("failed to create collection %q", config.Name))
+func (v *VectorDBConnector) Ping(ctx context.Context) error {
+	_, err := v.client.GetServerVersion(ctx, milvusclient.NewGetServerVersionOption())
+	if err != nil {
+		return v.error(err, "Ping-001")
 	}
 
 	return nil
 }
 
-func (v *VectorDBConnector) CreateVectorIndex(ctx context.Context, collectionName string, vectorConfig FieldConfig) error {
-	switch vectorConfig.VectorConfig.Algorithm {
-	case HNSW:
-		return v.CreateHNSWIndex(ctx, collectionName, vectorConfig)
-	default:
-		return fmt.Errorf("unsupported index algorithm: %s", vectorConfig.VectorConfig.Algorithm)
+func (v *VectorDBConnector) CreateCollection(ctx context.Context, config CollectionConfig) error {
+	collectionOption, err := createCollectionOption(config)
+	if err != nil {
+		return v.error(err,
+			"CreateCollection-001",
+			fmt.Sprintf("failed to create collection option for collection %q", config.Name))
 	}
+
+	if err := v.client.CreateCollection(ctx, collectionOption); err != nil {
+		return v.error(err,
+			"CreateCollection-002",
+			fmt.Sprintf("failed to create collection %q", config.Name))
+	}
+
+	// create dense vector index
+	for _, field := range config.DenseEmbeddingFields {
+		if err := v.CreateDenseIndex(ctx, config.Name, field); err != nil {
+			return v.error(err,
+				"CreateCollection-003",
+				fmt.Sprintf("failed to create dense vector index for collection %q and field %q", config.Name, field.Name))
+		}
+	}
+
+	// create sparse vector index
+	for _, field := range config.SparseEmbeddingFields {
+		if err := v.CreateSparseIndex(ctx, config.Name, field); err != nil {
+			return v.error(err,
+				"CreateCollection-004",
+				fmt.Sprintf("failed to create sparse vector index for collection %q and field %q", config.Name, field.Name))
+		}
+	}
+
+	return nil
 }
 
-func (v *VectorDBConnector) CreateHNSWIndex(ctx context.Context, collectionName string, vectorConfig FieldConfig) error {
-	hnswIndex := index.NewHNSWIndex(
-		vectorConfig.VectorConfig.Metric,
-		vectorConfig.VectorConfig.HNSW.M,
-		vectorConfig.VectorConfig.HNSW.EFConstruction,
-	)
+func (v *VectorDBConnector) CreateDenseIndex(ctx context.Context, collectionName string, config *DenseEmbeddingFieldConfig) error {
+	denseIndex, err := createDenseIndex(config)
+	if err != nil {
+		return v.error(
+			err,
+			"CreateDenseIndex-001",
+			fmt.Sprintf(
+				"failed to configure index for collection %q and field %q",
+				collectionName,
+				config.Name,
+			),
+		)
+	}
 
 	task, err := v.client.CreateIndex(ctx,
-		milvusclient.NewCreateIndexOption(collectionName, vectorConfig.Name, hnswIndex).
-			WithIndexName(fmt.Sprintf("%s_%s_hnsw_index", collectionName, vectorConfig.Name)),
+		milvusclient.NewCreateIndexOption(collectionName,
+			string(config.Name),
+			denseIndex,
+		).WithIndexName(
+			fmt.Sprintf("%s_%s_%s_index",
+				collectionName,
+				config.Name,
+				config.Index,
+			),
+		),
 	)
+
 	if err != nil {
-		return v.error(err, "CreateHNSWIndex-001", fmt.Sprintf("failed to create HNSW index for collection %q and field %q", collectionName, vectorConfig.Name))
+		return v.error(err,
+			"CreateDenseIndex-002",
+			fmt.Sprintf(
+				"failed to create index for collection %q and field %q",
+				collectionName,
+				config.Name,
+			),
+		)
 	}
 
 	if err := task.Await(ctx); err != nil {
-		return v.error(err, "CreateHNSWIndex-002", fmt.Sprintf("failed to build index for collection %q and field %q", collectionName, vectorConfig.Name))
+		return v.error(err,
+			"CreateDenseIndex-003",
+			fmt.Sprintf(
+				"failed to build index for collection %q and field %q",
+				collectionName,
+				config.Name,
+			),
+		)
 	}
 
 	return nil
 }
 
-func (v *VectorDBConnector) LoadCollection(ctx context.Context, collectionName string) error {
-	task, err := v.client.LoadCollection(ctx, milvusclient.NewLoadCollectionOption(collectionName))
+func (v *VectorDBConnector) CreateSparseIndex(ctx context.Context, collectionName string, config *SparseEmbeddingFieldConfig) error {
+
+	sparseIndex, err := createSparseIndex(config)
 	if err != nil {
-		return v.error(err, "LoadCollection-001", fmt.Sprintf("failed to load collection %q", collectionName))
+		return v.error(err,
+			"CreateSparseIndex-001",
+			fmt.Sprintf(
+				"failed to configure sparse index for collection %q and field %q",
+				collectionName,
+				config.Name,
+			),
+		)
+	}
+
+	task, err := v.client.CreateIndex(ctx,
+		milvusclient.NewCreateIndexOption(collectionName,
+			string(config.Name),
+			sparseIndex,
+		).WithIndexName(
+			fmt.Sprintf("%s_%s_%s_index",
+				collectionName,
+				config.Name,
+				config.Index,
+			),
+		),
+	)
+
+	if err != nil {
+		return v.error(err,
+			"CreateSparseIndex-002",
+			fmt.Sprintf(
+				"failed to create sparse index for collection %q and field %q",
+				collectionName,
+				config.Name,
+			),
+		)
 	}
 
 	if err := task.Await(ctx); err != nil {
-		return v.error(err, "LoadCollection-002", fmt.Sprintf("failed to load collection %q", collectionName))
+		return v.error(err,
+			"CreateSparseIndex-003",
+			fmt.Sprintf(
+				"failed to build sparse index for collection %q and field %q",
+				collectionName,
+				config.Name,
+			),
+		)
+	}
+
+	return nil
+}
+
+func (v *VectorDBConnector) LoadCollection(ctx context.Context, name string) error {
+	task, err := v.client.LoadCollection(ctx,
+		milvusclient.NewLoadCollectionOption(name))
+	if err != nil {
+		return v.error(err,
+			"LoadCollection-001",
+			fmt.Sprintf("failed to load collection %q", name))
+	}
+
+	if err := task.Await(ctx); err != nil {
+		return v.error(err,
+			"LoadCollection-002",
+			fmt.Sprintf("failed to load collection %q", name))
+	}
+
+	return nil
+}
+
+func (v *VectorDBConnector) IsCollectionExists(ctx context.Context, collection string) (bool, error) {
+	result, err := v.client.HasCollection(ctx,
+		milvusclient.NewHasCollectionOption(collection))
+	if err != nil {
+		return false, v.error(err,
+			"IsCollectionExists-001",
+			fmt.Sprintf("failed to check if collection %q exists", collection))
+	}
+	return result, nil
+}
+
+func (v *VectorDBConnector) FlushCollection(ctx context.Context, collection string) error {
+	flushOption := milvusclient.NewFlushOption(collection)
+
+	task, err := v.client.Flush(ctx, flushOption)
+	if err != nil {
+		return v.error(
+			err,
+			"FlushCollection-001",
+			fmt.Sprintf("failed to flush collection %q", collection),
+		)
+	}
+
+	if err := task.Await(ctx); err != nil {
+		return v.error(
+			err,
+			"FlushCollection-002",
+			fmt.Sprintf("failed to await flush operation for collection %q", collection),
+		)
 	}
 
 	return nil
 }
 
 func (v *VectorDBConnector) DeleteCollection(ctx context.Context, collection string) error {
-	err := v.client.DropCollection(ctx, milvusclient.NewDropCollectionOption(collection))
+	err := v.client.DropCollection(ctx,
+		milvusclient.NewDropCollectionOption(collection))
 	if err != nil {
-		return v.error(err, "DeleteCollection-001", fmt.Sprintf("failed to delete collection %q", collection))
-	}
-	return nil
-}
-
-func (v *VectorDBConnector) IsCollectionExists(ctx context.Context, collection string) (bool, error) {
-	result, err := v.client.HasCollection(ctx, milvusclient.NewHasCollectionOption(collection))
-	if err != nil {
-		return false, v.error(err, "IsCollectionExists-001", fmt.Sprintf("failed to check if collection %q exists", collection))
-	}
-	return result, nil
-}
-
-func (v *VectorDBConnector) Upsert(ctx context.Context, collection string, data vectordb.Data) error {
-	row := map[string]interface{}{
-		"id":       data.ID,
-		"vector":   data.Embedding,
-		"metadata": data.Metadata,
-	}
-
-	_, err := v.client.Insert(ctx, milvusclient.NewRowBasedInsertOption(collection, row))
-	if err != nil {
-		return v.error(err, "Upsert-001", fmt.Sprintf("failed to upsert data into collection %q", collection))
+		return v.error(err,
+			"DeleteCollection-001",
+			fmt.Sprintf("failed to delete collection %q", collection))
 	}
 	return nil
 }
 
 func (v *VectorDBConnector) FlushAll(ctx context.Context) error {
-	collections, err := v.client.ListCollections(ctx, milvusclient.NewListCollectionOption())
+	collections, err := v.client.ListCollections(ctx,
+		milvusclient.NewListCollectionOption())
 	if err != nil {
 		return v.error(err, "FlushAll-001")
 	}
 
 	for _, collection := range collections {
-		err := v.client.DropCollection(ctx, milvusclient.NewDropCollectionOption(collection))
+		err := v.client.DropCollection(ctx,
+			milvusclient.NewDropCollectionOption(collection))
 		if err != nil {
-			return v.error(err, "FlushAll-002", fmt.Sprintf("failed to drop collection %q", collection))
+			return v.error(err,
+				"FlushAll-002",
+				fmt.Sprintf("failed to drop collection %q", collection))
 		}
 	}
 	return nil
 }
 
-func (v *VectorDBConnector) GetByID(ctx context.Context, collection string, dataID string) (vectordb.Data, error) {
-	queryResult, err := v.client.Query(ctx, milvusclient.NewQueryOption(collection).
-		WithFilter(fmt.Sprintf(`id == "%s"`, dataID)).
-		WithOutputFields("*"),
+// func (v *VectorDBConnector) Upsert(ctx context.Context, collection string, data vectordb.Data) error {
+// 	row := map[string]interface{}{
+// 		"id":       data.ID,
+// 		"vector":   data.Embedding,
+// 		"metadata": data.Metadata,
+// 	}
+
+// 	_, err := v.client.Insert(ctx, milvusclient.NewRowBasedInsertOption(collection, row))
+// 	if err != nil {
+// 		return v.error(err, "Upsert-001", fmt.Sprintf("failed to upsert data into collection %q", collection))
+// 	}
+// 	return nil
+// }
+
+// func (v *VectorDBConnector) Delete(ctx context.Context, collection string, dataID string) error {
+// 	_, err := v.client.Delete(ctx,
+// 		milvusclient.NewDeleteOption(collection).
+// 			WithExpr(fmt.Sprintf(`id == "%s"`, dataID)),
+// 	)
+
+// 	if err != nil {
+// 		return v.error(err,
+// 			"Delete-001",
+// 			fmt.Sprintf("failed to delete entity %s from collection %s", dataID, collection))
+// 	}
+// 	return nil
+// }
+
+// func (v *VectorDBConnector) UpsertBatch(ctx context.Context, collection string, arrayData []vectordb.Data, batchNumber int) error {
+// 	return nil
+// }
+
+// func (v *VectorDBConnector) DeleteBatch(ctx context.Context, collection string, arrayID []string, batchNumber int) error {
+// 	return nil
+// }
+
+// func (v *VectorDBConnector) GetByID(ctx context.Context, collection string, dataID string) (vectordb.Data, error) {
+// 	queryResult, err := v.client.Query(ctx,
+// 		milvusclient.NewQueryOption(collection).
+// 			WithFilter(fmt.Sprintf(`id == "%s"`, dataID)).
+// 			WithOutputFields("*"),
+// 	)
+// 	if err != nil {
+// 		return vectordb.Data{}, v.error(err, "GetByID-001", fmt.Sprintf("failed to query entity %q from collection %q", dataID, collection))
+// 	}
+
+// 	if queryResult.Len() == 0 {
+// 		return vectordb.Data{}, v.error(nil, "GetByID-002", fmt.Sprintf("entity %q not found in collection %q", dataID, collection))
+// 	}
+
+// 	var rows []*milvusData
+// 	if err := queryResult.Unmarshal(&rows); err != nil {
+// 		return vectordb.Data{}, v.error(err, "GetByID-003", fmt.Sprintf("failed to unmarshal query result for entity %q from collection %q", dataID, collection))
+// 	}
+
+// 	if len(rows) == 0 {
+// 		return vectordb.Data{}, v.error(nil, "GetByID-004", fmt.Sprintf("entity %q not found in collection %q", dataID, collection))
+// 	}
+
+// 	var metadata map[string]interface{}
+
+// 	if err := json.Unmarshal(rows[0].Metadata, &metadata); err != nil {
+// 		return vectordb.Data{}, v.error(err, "GetByID-005", fmt.Sprintf("failed to unmarshal metadata for entity %q", dataID))
+// 	}
+
+// 	return vectordb.Data{
+// 		ID:        rows[0].ID,
+// 		Embedding: rows[0].Vector,
+// 		Metadata:  metadata,
+// 	}, nil
+// }
+
+func (v *VectorDBConnector) CountVector(ctx context.Context, collection string) (int, error) {
+
+	result, err := v.client.Query(ctx,
+		milvusclient.NewQueryOption(collection).
+			WithFilter("").
+			WithOutputFields("count(*)"),
 	)
 	if err != nil {
-		return vectordb.Data{}, v.error(err, "GetByID-001", fmt.Sprintf("failed to query entity %q from collection %q", dataID, collection))
-	}
-
-	if queryResult.Len() == 0 {
-		return vectordb.Data{}, v.error(nil, "GetByID-002", fmt.Sprintf("entity %q not found in collection %q", dataID, collection))
-	}
-
-	var rows []*milvusData
-	if err := queryResult.Unmarshal(&rows); err != nil {
-		return vectordb.Data{}, v.error(err, "GetByID-003", fmt.Sprintf("failed to unmarshal query result for entity %q from collection %q", dataID, collection))
-	}
-
-	if len(rows) == 0 {
-		return vectordb.Data{}, v.error(nil, "GetByID-004", fmt.Sprintf("entity %q not found in collection %q", dataID, collection))
-	}
-
-	var metadata map[string]interface{}
-
-	if err := json.Unmarshal(rows[0].Metadata, &metadata); err != nil {
-		return vectordb.Data{}, v.error(err, "GetByID-005", fmt.Sprintf("failed to unmarshal metadata for entity %q", dataID))
-	}
-
-	return vectordb.Data{
-		ID:        rows[0].ID,
-		Embedding: rows[0].Vector,
-		Metadata:  metadata,
-	}, nil
-}
-
-func (v *VectorDBConnector) Delete(ctx context.Context, collection string, dataID string) error {
-	_, err := v.client.Delete(
-		ctx,
-		milvusclient.NewDeleteOption(collection).
-			WithExpr(fmt.Sprintf(`id == "%s"`, dataID)),
-	)
-
-	if err != nil {
-		return v.error(err, "Delete-001",
-			fmt.Sprintf("failed to delete entity %s from collection %s", dataID, collection))
-	}
-	return nil
-}
-
-func (v *VectorDBConnector) CountVector(ctx context.Context, collection string) (int64, error) {
-
-	result, err := v.client.Query(ctx, milvusclient.NewQueryOption(collection).
-		WithFilter("").
-		WithOutputFields("count(*)"),
-	)
-	if err != nil {
-		return 0, v.error(err, "failed to count vectors in collection: %s", collection)
+		return 0, v.error(err,
+			"CountVector-001",
+			fmt.Sprintf("failed to count vectors in collection: %s", collection),
+		)
 	}
 
 	countColumn := result.GetColumn("count(*)")
 	if countColumn == nil {
-		return 0, v.error(err, "count(*) column not found in query result for collection: %q", collection)
+		return 0, v.error(err,
+			"CountVector-002",
+			fmt.Sprintf("count(*) column not found in query result for collection: %q", collection),
+		)
 	}
 
 	if countColumn.Len() == 0 {
-		return 0, v.error(err, "count(*) returned no result for collection: %q", collection)
+		return 0, v.error(err,
+			"CountVector-003",
+			fmt.Sprintf("count(*) returned no result for collection: %q", collection),
+		)
 	}
 
 	count, err := countColumn.GetAsInt64(0)
 	if err != nil {
-		return 0, v.error(err, "failed to extract count(*) for collection %q: %w", collection)
+		return 0, v.error(err,
+			"CountVector-004",
+			fmt.Sprintf("failed to extract count(*) for collection :%q", collection),
+		)
 	}
 
-	return count, nil
+	return int(count), nil
+}
+
+func (v *VectorDBConnector) IsKeyExists(ctx context.Context, collection string, dataID string) (bool, error) {
+	result, err := v.client.Query(
+		ctx,
+		milvusclient.NewQueryOption(collection).
+			WithFilter(fmt.Sprintf("id == %q", dataID)).
+			WithOutputFields("id").
+			WithLimit(1),
+	)
+	if err != nil {
+		return false, err
+	}
+
+	field := result.GetColumn("id")
+	if field == nil {
+		return false, nil
+	}
+
+	return field.Len() > 0, nil
 }
 
 func (v *VectorDBConnector) Close(ctx context.Context) error {
-	return v.client.Close(ctx)
+	err := v.client.Close(ctx)
+	if err != nil {
+		return v.error(err,
+			"Close-001",
+			"error to close connection")
+	}
+	return nil
 }
 
 func (v *VectorDBConnector) ReleaseCollection(ctx context.Context, collection string) error {
-	err := v.client.ReleaseCollection(ctx, milvusclient.NewReleaseCollectionOption(collection))
+	err := v.client.ReleaseCollection(ctx,
+		milvusclient.NewReleaseCollectionOption(collection))
 	if err != nil {
-		return v.error(err, "ReleaseCollection-001", fmt.Sprintf("failed to release collection %q", collection))
+		return v.error(err,
+			"ReleaseCollection-001",
+			fmt.Sprintf("failed to release collection %q", collection))
 	}
 	return nil
 }

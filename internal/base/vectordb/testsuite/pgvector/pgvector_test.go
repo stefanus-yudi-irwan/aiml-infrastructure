@@ -59,7 +59,7 @@ func (p *VectorDBTestSuite) SetupSuite() {
 
 func (v *VectorDBTestSuite) TearDownSuite() {
 	err := v.VectorDBConnector.FlushAll(v.T().Context(),
-		v.TestCollection.CollectionName)
+		v.TestCollection.Name)
 	assert.NoError(v.T(), err)
 
 	err = v.VectorDBConnector.Close()
@@ -77,16 +77,16 @@ func (v *VectorDBTestSuite) Test001ManageCollection() {
 	assert.NoError(v.T(), err)
 
 	// check if collection exists in vector db
-	isExists, err := v.VectorDBConnector.IsCollectionExists(v.T().Context(), v.TestCollection.CollectionName)
+	isExists, err := v.VectorDBConnector.IsCollectionExists(v.T().Context(), v.TestCollection.Name)
 	assert.NoError(v.T(), err)
 	assert.Equal(v.T(), true, isExists)
 
 	// delete collection inside vector db
-	err = v.VectorDBConnector.DeleteCollection(v.T().Context(), v.TestCollection.CollectionName)
+	err = v.VectorDBConnector.DeleteCollection(v.T().Context(), v.TestCollection.Name)
 	assert.NoError(v.T(), err)
 
 	// check if collection still exists in vector db
-	isExists, err = v.VectorDBConnector.IsCollectionExists(v.T().Context(), v.TestCollection.CollectionName)
+	isExists, err = v.VectorDBConnector.IsCollectionExists(v.T().Context(), v.TestCollection.Name)
 	assert.NoError(v.T(), err)
 	assert.Equal(v.T(), false, isExists)
 }
@@ -106,15 +106,15 @@ func (v *VectorDBTestSuite) Test002ManageSingleData() {
 	assert.NoError(v.T(), err)
 
 	// insert test data into vector db
-	err = v.VectorDBConnector.Upsert(v.T().Context(), v.TestCollection.CollectionName, dataInsert)
+	err = v.VectorDBConnector.Upsert(v.T().Context(), v.TestCollection.Name, dataInsert)
 	assert.NoError(v.T(), err)
 
 	// check if test data is inside vector db
-	count, err := v.VectorDBConnector.CountVector(v.T().Context(), v.TestCollection.CollectionName)
+	count, err := v.VectorDBConnector.CountVector(v.T().Context(), v.TestCollection.Name)
 	assert.NoError(v.T(), err)
 	assert.Equal(v.T(), 1, count)
 
-	dataGet, err := v.VectorDBConnector.GetByID(v.T().Context(), v.TestCollection.CollectionName, testDataID)
+	dataGet, err := v.VectorDBConnector.GetByID(v.T().Context(), v.TestCollection.Name, testDataID)
 	assert.NoError(v.T(), err)
 	assert.Equal(v.T(), dataInsert.ID, dataGet.ID)
 	assert.Equal(v.T(), dataInsert.DocumentID, dataGet.DocumentID)
@@ -130,16 +130,16 @@ func (v *VectorDBTestSuite) Test002ManageSingleData() {
 	assert.Equal(v.T(), dataInsert.Metadata, dataGet.Metadata)
 
 	// test delete stored data
-	err = v.VectorDBConnector.Delete(v.T().Context(), v.TestCollection.CollectionName, testDataID)
+	err = v.VectorDBConnector.Delete(v.T().Context(), v.TestCollection.Name, testDataID)
 	assert.NoError(v.T(), err)
 
 	// check if collection is already empty
-	count, err = v.VectorDBConnector.CountVector(v.T().Context(), v.TestCollection.CollectionName)
+	count, err = v.VectorDBConnector.CountVector(v.T().Context(), v.TestCollection.Name)
 	assert.NoError(v.T(), err)
 	assert.Equal(v.T(), 0, count)
 
 	// delete collection inside vector db
-	err = v.VectorDBConnector.DeleteCollection(v.T().Context(), v.TestCollection.CollectionName)
+	err = v.VectorDBConnector.DeleteCollection(v.T().Context(), v.TestCollection.Name)
 	assert.NoError(v.T(), err)
 }
 
@@ -162,17 +162,17 @@ func (v *VectorDBTestSuite) Test003ManageBatchData() {
 	}
 
 	// insert test data into vector db
-	err = v.VectorDBConnector.UpsertBatch(v.T().Context(), v.TestCollection.CollectionName, dataInsert, batchNumber)
+	err = v.VectorDBConnector.UpsertBatch(v.T().Context(), v.TestCollection.Name, dataInsert, batchNumber)
 	assert.NoError(v.T(), err)
 
 	// check if test data is inside vector db
-	count, err := v.VectorDBConnector.CountVector(v.T().Context(), v.TestCollection.CollectionName)
+	count, err := v.VectorDBConnector.CountVector(v.T().Context(), v.TestCollection.Name)
 	assert.NoError(v.T(), err)
 	assert.Equal(v.T(), len(dataInsertID), count)
 
 	// check if all stored test data comply with input data
 	for _, data := range dataInsert {
-		dataGet, err := v.VectorDBConnector.GetByID(v.T().Context(), v.TestCollection.CollectionName, data.ID)
+		dataGet, err := v.VectorDBConnector.GetByID(v.T().Context(), v.TestCollection.Name, data.ID)
 		assert.NoError(v.T(), err)
 		assert.Equal(v.T(), data.ID, dataGet.ID)
 		assert.Equal(v.T(), data.DocumentID, dataGet.DocumentID)
@@ -189,25 +189,25 @@ func (v *VectorDBTestSuite) Test003ManageBatchData() {
 	}
 
 	// delete all key in batch
-	err = v.VectorDBConnector.DeleteBatch(v.T().Context(), v.TestCollection.CollectionName, dataInsertID500, batchNumber)
+	err = v.VectorDBConnector.DeleteBatch(v.T().Context(), v.TestCollection.Name, dataInsertID500, batchNumber)
 	assert.NoError(v.T(), err)
 
 	// check collection after delete half number of keys
-	count, err = v.VectorDBConnector.CountVector(v.T().Context(), v.TestCollection.CollectionName)
+	count, err = v.VectorDBConnector.CountVector(v.T().Context(), v.TestCollection.Name)
 	assert.NoError(v.T(), err)
 	assert.Equal(v.T(), len(dataInsertID)-len(dataInsertID500), count)
 
 	// test delete all stored data
-	err = v.VectorDBConnector.FlushCollection(v.T().Context(), v.TestCollection.CollectionName)
+	err = v.VectorDBConnector.FlushCollection(v.T().Context(), v.TestCollection.Name)
 	assert.NoError(v.T(), err)
 
 	// check if collection is already empty
-	count, err = v.VectorDBConnector.CountVector(v.T().Context(), v.TestCollection.CollectionName)
+	count, err = v.VectorDBConnector.CountVector(v.T().Context(), v.TestCollection.Name)
 	assert.NoError(v.T(), err)
 	assert.Equal(v.T(), 0, count)
 
 	// delete collection inside vector db
-	err = v.VectorDBConnector.DeleteCollection(v.T().Context(), v.TestCollection.CollectionName)
+	err = v.VectorDBConnector.DeleteCollection(v.T().Context(), v.TestCollection.Name)
 	assert.NoError(v.T(), err)
 }
 
@@ -222,25 +222,25 @@ func (v *VectorDBTestSuite) Test004ManageSinglePartialData() {
 
 	// insert test data with dense embedding only into vector db
 	dataDense := insertDenseEmbeddings(dataIdentity)
-	err = v.VectorDBConnector.Upsert(v.T().Context(), v.TestCollection.CollectionName, dataDense)
+	err = v.VectorDBConnector.Upsert(v.T().Context(), v.TestCollection.Name, dataDense)
 	assert.NoError(v.T(), err)
 
 	// insert test data with sparse embedding only into vector db
 	dataSparse := insertSparseEmbeddings(dataIdentity)
-	err = v.VectorDBConnector.Upsert(v.T().Context(), v.TestCollection.CollectionName, dataSparse)
+	err = v.VectorDBConnector.Upsert(v.T().Context(), v.TestCollection.Name, dataSparse)
 	assert.NoError(v.T(), err)
 
 	// insert test data with metadata only into vector db
 	dataMetadata := insertMetadata(dataIdentity)
-	err = v.VectorDBConnector.Upsert(v.T().Context(), v.TestCollection.CollectionName, dataMetadata)
+	err = v.VectorDBConnector.Upsert(v.T().Context(), v.TestCollection.Name, dataMetadata)
 	assert.NoError(v.T(), err)
 
 	// check if test data is inside vector db
-	count, err := v.VectorDBConnector.CountVector(v.T().Context(), v.TestCollection.CollectionName)
+	count, err := v.VectorDBConnector.CountVector(v.T().Context(), v.TestCollection.Name)
 	assert.NoError(v.T(), err)
 	assert.Equal(v.T(), 1, count)
 
-	dataGet, err := v.VectorDBConnector.GetByID(v.T().Context(), v.TestCollection.CollectionName, dataKey)
+	dataGet, err := v.VectorDBConnector.GetByID(v.T().Context(), v.TestCollection.Name, dataKey)
 	assert.NoError(v.T(), err)
 	assert.Equal(v.T(), dataIdentity.ID, dataGet.ID)
 	assert.Equal(v.T(), dataIdentity.DocumentID, dataGet.DocumentID)
@@ -257,16 +257,16 @@ func (v *VectorDBTestSuite) Test004ManageSinglePartialData() {
 	assert.Equal(v.T(), dataMetadata.Metadata, dataGet.Metadata)
 
 	// test delete stored data
-	err = v.VectorDBConnector.Delete(v.T().Context(), v.TestCollection.CollectionName, dataKey)
+	err = v.VectorDBConnector.Delete(v.T().Context(), v.TestCollection.Name, dataKey)
 	assert.NoError(v.T(), err)
 
 	// check if collection is already empty
-	count, err = v.VectorDBConnector.CountVector(v.T().Context(), v.TestCollection.CollectionName)
+	count, err = v.VectorDBConnector.CountVector(v.T().Context(), v.TestCollection.Name)
 	assert.NoError(v.T(), err)
 	assert.Equal(v.T(), 0, count)
 
 	// delete collection inside vector db
-	err = v.VectorDBConnector.DeleteCollection(v.T().Context(), v.TestCollection.CollectionName)
+	err = v.VectorDBConnector.DeleteCollection(v.T().Context(), v.TestCollection.Name)
 	assert.NoError(v.T(), err)
 }
 
@@ -285,27 +285,27 @@ func (v *VectorDBTestSuite) Test005ManageBatchPartialData() {
 
 	// insert test data with dense embedding only into vector db
 	dataDense := insertBulkDenseEmbeddings(dataIdentity)
-	err = v.VectorDBConnector.UpsertBatch(v.T().Context(), v.TestCollection.CollectionName, dataDense, batchNumber)
+	err = v.VectorDBConnector.UpsertBatch(v.T().Context(), v.TestCollection.Name, dataDense, batchNumber)
 	assert.NoError(v.T(), err)
 
 	// insert test data with sparse embedding only into vector db
 	dataSparse := insertBulkSparseEmbeddings(dataIdentity)
-	err = v.VectorDBConnector.UpsertBatch(v.T().Context(), v.TestCollection.CollectionName, dataSparse, batchNumber)
+	err = v.VectorDBConnector.UpsertBatch(v.T().Context(), v.TestCollection.Name, dataSparse, batchNumber)
 	assert.NoError(v.T(), err)
 
 	// insert test data with metadata only into vector db
 	dataMetadata := insertBulkMetadata(dataIdentity)
-	err = v.VectorDBConnector.UpsertBatch(v.T().Context(), v.TestCollection.CollectionName, dataMetadata, batchNumber)
+	err = v.VectorDBConnector.UpsertBatch(v.T().Context(), v.TestCollection.Name, dataMetadata, batchNumber)
 	assert.NoError(v.T(), err)
 
 	// check if test data is inside vector db
-	count, err := v.VectorDBConnector.CountVector(v.T().Context(), v.TestCollection.CollectionName)
+	count, err := v.VectorDBConnector.CountVector(v.T().Context(), v.TestCollection.Name)
 	assert.NoError(v.T(), err)
 	assert.Equal(v.T(), len(dataInsertID), count)
 
 	// check if all stored test data comply with input data
 	for index, data := range dataIdentity {
-		dataGet, err := v.VectorDBConnector.GetByID(v.T().Context(), v.TestCollection.CollectionName, data.ID)
+		dataGet, err := v.VectorDBConnector.GetByID(v.T().Context(), v.TestCollection.Name, data.ID)
 		assert.NoError(v.T(), err)
 		assert.Equal(v.T(), data.ID, dataGet.ID)
 		assert.Equal(v.T(), data.DocumentID, dataGet.DocumentID)
@@ -325,24 +325,24 @@ func (v *VectorDBTestSuite) Test005ManageBatchPartialData() {
 	}
 
 	// delete all key in batch
-	err = v.VectorDBConnector.DeleteBatch(v.T().Context(), v.TestCollection.CollectionName, dataInsertID500, batchNumber)
+	err = v.VectorDBConnector.DeleteBatch(v.T().Context(), v.TestCollection.Name, dataInsertID500, batchNumber)
 	assert.NoError(v.T(), err)
 
 	// check collection after delete half number of keys
-	count, err = v.VectorDBConnector.CountVector(v.T().Context(), v.TestCollection.CollectionName)
+	count, err = v.VectorDBConnector.CountVector(v.T().Context(), v.TestCollection.Name)
 	assert.NoError(v.T(), err)
 	assert.Equal(v.T(), len(dataInsertID)-len(dataInsertID500), count)
 
 	// test delete all stored data
-	err = v.VectorDBConnector.FlushCollection(v.T().Context(), v.TestCollection.CollectionName)
+	err = v.VectorDBConnector.FlushCollection(v.T().Context(), v.TestCollection.Name)
 	assert.NoError(v.T(), err)
 
 	// check if collection is already empty
-	count, err = v.VectorDBConnector.CountVector(v.T().Context(), v.TestCollection.CollectionName)
+	count, err = v.VectorDBConnector.CountVector(v.T().Context(), v.TestCollection.Name)
 	assert.NoError(v.T(), err)
 	assert.Equal(v.T(), 0, count)
 
 	// delete collection inside vector db
-	err = v.VectorDBConnector.DeleteCollection(v.T().Context(), v.TestCollection.CollectionName)
+	err = v.VectorDBConnector.DeleteCollection(v.T().Context(), v.TestCollection.Name)
 	assert.NoError(v.T(), err)
 }

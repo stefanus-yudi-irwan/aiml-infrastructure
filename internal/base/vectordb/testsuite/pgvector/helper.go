@@ -15,7 +15,7 @@ var (
 
 func createTestCollectionConfig(collection string) pgvector.CollectionConfig {
 	return pgvector.CollectionConfig{
-		CollectionName: collection,
+		Name: collection,
 		DenseEmbeddingFields: []*pgvector.DenseEmbeddingFieldConfig{
 			{
 				Name:      vectordb.DenseEmbedding1Name,

@@ -66,18 +66,18 @@ func (v *VectorDBConnectorConfig) Validate() error {
 }
 
 type CollectionConfig struct {
-	CollectionName        string
+	Name                  string
 	DenseEmbeddingFields  []*DenseEmbeddingFieldConfig
 	SparseEmbeddingFields []*SparseEmbeddingFieldConfig
 	DataFields            []*DataFieldConfig
 }
 
 func (v *CollectionConfig) Validate() error {
-	if v.CollectionName == "" {
+	if v.Name == "" {
 		return errors.New("collection name cannot be empty")
 	}
 
-	if len(strings.Split(v.CollectionName, ".")) != 2 {
+	if len(strings.Split(v.Name, ".")) != 2 {
 		return errors.New("collection name should be include schema and table name")
 	}
 
