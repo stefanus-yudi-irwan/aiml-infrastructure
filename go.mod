@@ -9,6 +9,7 @@ require (
 	github.com/joho/godotenv v1.5.1
 	github.com/lib/pq v1.10.9
 	github.com/prometheus/client_golang v1.19.1
+	github.com/rabbitmq/amqp091-go v1.17.0
 	github.com/stretchr/testify v1.11.1
 	go.uber.org/zap v1.28.0
 	gorm.io/driver/mysql v1.6.0
