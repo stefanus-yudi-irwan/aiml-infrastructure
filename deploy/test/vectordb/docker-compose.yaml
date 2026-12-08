@@ -69,13 +69,13 @@ services:
       start_period: 5s
 
   milvus:
-    image: milvusdb/milvus:v2.6.6
+    image: milvusdb/milvus:v3.0.7
     container_name: milvus
     restart: unless-stopped
     command: ["milvus", "run", "standalone"]
     environment:
-      ETCD_ENDPOINTS: etcd:2379
-      MINIO_ADDRESS: minio:9000
+      ETCD_ENDPOINTS: milvus-etcd:2379
+      MINIO_ADDRESS: milvus-minio:9000
     ports:
       - "19530:19530"
       - "9091:9091"

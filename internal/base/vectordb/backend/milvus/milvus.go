@@ -1,9 +1,13 @@
 package milvus
 
 import (
+	"aiml-infrastructure/internal/base/vectordb"
 	"context"
+	"encoding/json"
 	"fmt"
 
+	"github.com/milvus-io/milvus/client/v2/column"
+	"github.com/milvus-io/milvus/client/v2/entity"
 	"github.com/milvus-io/milvus/client/v2/milvusclient"
 )
 
@@ -212,25 +216,16 @@ func (v *VectorDBConnector) IsCollectionExists(ctx context.Context, collection s
 }
 
 func (v *VectorDBConnector) FlushCollection(ctx context.Context, collection string) error {
-	flushOption := milvusclient.NewFlushOption(collection)
-
-	task, err := v.client.Flush(ctx, flushOption)
+	_, err := v.client.Delete(ctx,
+		milvusclient.NewDeleteOption(collection).
+			WithExpr(fmt.Sprintf(`%s != ""`, vectordb.IDColumnName)),
+	)
 	if err != nil {
-		return v.error(
-			err,
+		return v.error(err,
 			"FlushCollection-001",
 			fmt.Sprintf("failed to flush collection %q", collection),
 		)
 	}
-
-	if err := task.Await(ctx); err != nil {
-		return v.error(
-			err,
-			"FlushCollection-002",
-			fmt.Sprintf("failed to await flush operation for collection %q", collection),
-		)
-	}
-
 	return nil
 }
 
@@ -264,84 +259,380 @@ func (v *VectorDBConnector) FlushAll(ctx context.Context) error {
 	return nil
 }
 
-// func (v *VectorDBConnector) Upsert(ctx context.Context, collection string, data vectordb.Data) error {
-// 	row := map[string]interface{}{
-// 		"id":       data.ID,
-// 		"vector":   data.Embedding,
-// 		"metadata": data.Metadata,
-// 	}
+func (v *VectorDBConnector) Upsert(ctx context.Context, collection string, data vectordb.Data) error {
+	optionalColumns := make([]column.Column, 0)
 
-// 	_, err := v.client.Insert(ctx, milvusclient.NewRowBasedInsertOption(collection, row))
-// 	if err != nil {
-// 		return v.error(err, "Upsert-001", fmt.Sprintf("failed to upsert data into collection %q", collection))
-// 	}
-// 	return nil
-// }
+	// add dense vector columns dynamically
+	if len(data.DenseEmbeddings) > 0 {
+		for name, embedding := range data.DenseEmbeddings {
+			optionalColumns = append(optionalColumns,
+				column.NewColumnFloatVector(
+					string(name),
+					len(embedding),
+					[][]float32{embedding},
+				),
+			)
+		}
+	}
 
-// func (v *VectorDBConnector) Delete(ctx context.Context, collection string, dataID string) error {
-// 	_, err := v.client.Delete(ctx,
-// 		milvusclient.NewDeleteOption(collection).
-// 			WithExpr(fmt.Sprintf(`id == "%s"`, dataID)),
-// 	)
+	// add sparse vector columns dynamically
+	if len(data.SparseEmbeddings) > 0 {
+		for name, embedding := range data.SparseEmbeddings {
+			sparseEmbedding, err := toMilvusSparseEmbedding(embedding)
+			if err != nil {
+				return v.error(err,
+					"Upsert-001",
+					fmt.Sprintf("failed to convert sparse embedding for collection %q and field %q", collection, name))
+			}
+			optionalColumns = append(optionalColumns,
+				column.NewColumnSparseVectors(
+					string(name),
+					[]entity.SparseEmbedding{sparseEmbedding},
+				),
+			)
+		}
+	}
 
-// 	if err != nil {
-// 		return v.error(err,
-// 			"Delete-001",
-// 			fmt.Sprintf("failed to delete entity %s from collection %s", dataID, collection))
-// 	}
-// 	return nil
-// }
+	// add metadata
+	if data.Metadata != nil {
+		metadata, err := json.Marshal(data.Metadata)
+		if err != nil {
+			return v.error(err,
+				"Upsert-002",
+				fmt.Sprintf("failed to marshal metadata for collection %q", collection))
+		}
 
-// func (v *VectorDBConnector) UpsertBatch(ctx context.Context, collection string, arrayData []vectordb.Data, batchNumber int) error {
-// 	return nil
-// }
+		optionalColumns = append(optionalColumns,
+			column.NewColumnJSONBytes(
+				string(vectordb.MetadataColumnName),
+				[][]byte{metadata},
+			),
+		)
+	}
 
-// func (v *VectorDBConnector) DeleteBatch(ctx context.Context, collection string, arrayID []string, batchNumber int) error {
-// 	return nil
-// }
+	// 5. Build the insert option and upsert.
+	option := milvusclient.NewColumnBasedInsertOption(collection).
+		WithVarcharColumn(string(vectordb.IDColumnName), []string{data.ID}).
+		WithVarcharColumn(string(vectordb.DocumentIDColumnName), []string{data.DocumentID}).
+		WithVarcharColumn(string(vectordb.ChunkIDColumnName), []string{data.ChunkID}).
+		WithVarcharColumn(string(vectordb.ContentColumnName), []string{data.Content}).
+		WithColumns(optionalColumns...).
+		WithPartialUpdate(true)
 
-// func (v *VectorDBConnector) GetByID(ctx context.Context, collection string, dataID string) (vectordb.Data, error) {
-// 	queryResult, err := v.client.Query(ctx,
-// 		milvusclient.NewQueryOption(collection).
-// 			WithFilter(fmt.Sprintf(`id == "%s"`, dataID)).
-// 			WithOutputFields("*"),
-// 	)
-// 	if err != nil {
-// 		return vectordb.Data{}, v.error(err, "GetByID-001", fmt.Sprintf("failed to query entity %q from collection %q", dataID, collection))
-// 	}
+	_, err := v.client.Upsert(ctx, option)
+	if err != nil {
+		return fmt.Errorf("failed to upsert data into collection %q: %w", collection, err)
+	}
 
-// 	if queryResult.Len() == 0 {
-// 		return vectordb.Data{}, v.error(nil, "GetByID-002", fmt.Sprintf("entity %q not found in collection %q", dataID, collection))
-// 	}
+	return nil
+}
 
-// 	var rows []*milvusData
-// 	if err := queryResult.Unmarshal(&rows); err != nil {
-// 		return vectordb.Data{}, v.error(err, "GetByID-003", fmt.Sprintf("failed to unmarshal query result for entity %q from collection %q", dataID, collection))
-// 	}
+func (v *VectorDBConnector) Delete(ctx context.Context, collection string, dataID string) error {
+	_, err := v.client.Delete(ctx,
+		milvusclient.NewDeleteOption(collection).
+			WithExpr(fmt.Sprintf(`id == "%s"`, dataID)),
+	)
 
-// 	if len(rows) == 0 {
-// 		return vectordb.Data{}, v.error(nil, "GetByID-004", fmt.Sprintf("entity %q not found in collection %q", dataID, collection))
-// 	}
+	if err != nil {
+		return v.error(err,
+			"Delete-001",
+			fmt.Sprintf("failed to delete entity %s from collection %s", dataID, collection))
+	}
+	return nil
+}
 
-// 	var metadata map[string]interface{}
+func (v *VectorDBConnector) UpsertBatch(ctx context.Context, collection string, arrayData []vectordb.Data, batchNumber int) error {
+	if batchNumber <= 0 {
+		return v.error(fmt.Errorf("batch number must be greater than zero"),
+			"UpsertBatch-001",
+			"invalid batch number",
+		)
+	}
 
-// 	if err := json.Unmarshal(rows[0].Metadata, &metadata); err != nil {
-// 		return vectordb.Data{}, v.error(err, "GetByID-005", fmt.Sprintf("failed to unmarshal metadata for entity %q", dataID))
-// 	}
+	for start := 0; start < len(arrayData); start += batchNumber {
+		if err := ctx.Err(); err != nil {
+			return v.error(err,
+				"UpsertBatch-002",
+				"context cancelled",
+			)
+		}
 
-// 	return vectordb.Data{
-// 		ID:        rows[0].ID,
-// 		Embedding: rows[0].Vector,
-// 		Metadata:  metadata,
-// 	}, nil
-// }
+		end := min(start+batchNumber, len(arrayData))
+		batch := arrayData[start:end]
+
+		// Build batch columns.
+		option, err := buildUpsertOption(collection, batch)
+		if err != nil {
+			return v.error(
+				err,
+				"UpsertBatch-003",
+				fmt.Sprintf(
+					"failed to build upsert option for collection %q, batch starting at index %d",
+					collection, start,
+				),
+			)
+		}
+
+		// Execute batch upsert.
+		_, err = v.client.Upsert(ctx, option)
+		if err != nil {
+			return v.error(
+				err,
+				"UpsertBatch-004",
+				fmt.Sprintf("failed to upsert batch into collection %q, records [%d:%d]", collection, start, end),
+			)
+		}
+	}
+
+	return nil
+}
+
+func (v *VectorDBConnector) DeleteBatch(ctx context.Context, collection string, arrayID []string, batchNumber int) error {
+	if batchNumber <= 0 {
+		return v.error(
+			fmt.Errorf("batch number must be greater than zero"),
+			"DeleteBatch-001",
+			"invalid batch number",
+		)
+	}
+
+	if len(arrayID) == 0 {
+		return nil
+	}
+
+	for start := 0; start < len(arrayID); start += batchNumber {
+		if err := ctx.Err(); err != nil {
+			return v.error(err,
+				"DeleteBatch-002",
+				"context cancelled",
+			)
+		}
+
+		end := min(start+batchNumber, len(arrayID))
+		batch := arrayID[start:end]
+
+		option := milvusclient.NewDeleteOption(collection).
+			WithStringIDs(
+				string(vectordb.IDColumnName),
+				batch,
+			)
+
+		_, err := v.client.Delete(ctx, option)
+		if err != nil {
+			return v.error(err,
+				"DeleteBatch-003",
+				fmt.Sprintf("failed to delete batch from collection %q, IDs [%d:%d]", collection, start, end),
+			)
+		}
+	}
+
+	return nil
+}
+
+func (v *VectorDBConnector) GetByID(ctx context.Context, collection string, dataID string) (vectordb.Data, error) {
+
+	// 1. Build Get option using the VarChar primary key.
+	option := milvusclient.NewQueryOption(collection).
+		WithIDs(
+			column.NewColumnVarChar(
+				string(vectordb.IDColumnName),
+				[]string{dataID},
+			),
+		).
+		WithOutputFields("*")
+
+	// 2. Retrieve data from Milvus.
+	result, err := v.client.Get(ctx, option)
+	if err != nil {
+		return vectordb.Data{}, v.error(err,
+			"GetByID-001",
+			fmt.Sprintf("failed to retrieve data from collection %q with ID %q", collection, dataID),
+		)
+	}
+
+	// 3. Check whether the record exists.
+	if result.Len() == 0 {
+		return vectordb.Data{}, v.error(
+			fmt.Errorf("data with ID %q not found", dataID),
+			"GetByID-002",
+			"data not found",
+		)
+	}
+
+	// 4. Initialize result.
+	data := vectordb.Data{
+		DenseEmbeddings:  make(map[vectordb.DenseEmbeddingName][]float32),
+		SparseEmbeddings: make(map[vectordb.SparseEmbeddingName]vectordb.SparseEmbedding),
+	}
+
+	// 5. Retrieve required scalar fields.
+	requiredFields := []struct {
+		name   string
+		target *string
+	}{
+		{string(vectordb.IDColumnName), &data.ID},
+		{string(vectordb.DocumentIDColumnName), &data.DocumentID},
+		{string(vectordb.ChunkIDColumnName), &data.ChunkID},
+		{string(vectordb.ContentColumnName), &data.Content},
+	}
+
+	for _, field := range requiredFields {
+		col := result.GetColumn(field.name)
+		if col == nil {
+			return vectordb.Data{}, v.error(
+				fmt.Errorf("required field %q not found in Milvus result", field.name),
+				"GetByID-003",
+				"required field not found")
+		}
+
+		value, err := col.GetAsString(0)
+		if err != nil {
+			return vectordb.Data{}, v.error(
+				fmt.Errorf("failed to retrieve field %q: %w", field.name, err),
+				"GetByID-004",
+				"failed to retrieve field")
+		}
+
+		*field.target = value
+	}
+
+	// 6. Iterate over all returned columns.
+	for _, col := range result.Fields {
+		if col == nil || col.Len() == 0 {
+			continue
+		}
+
+		fieldName := col.Name()
+
+		// Skip required scalar fields.
+		switch fieldName {
+		case string(vectordb.IDColumnName),
+			string(vectordb.DocumentIDColumnName),
+			string(vectordb.ChunkIDColumnName),
+			string(vectordb.ContentColumnName):
+			continue
+		}
+
+		// Skip nullable fields that contain no value.
+		isNull, err := col.IsNull(0)
+		if err != nil {
+			return vectordb.Data{}, v.error(
+				fmt.Errorf("failed to check null value for field %q: %w", fieldName, err),
+				"GetByID-005",
+				"failed to check null value",
+			)
+		}
+
+		if isNull {
+			continue
+		}
+
+		// 7. Convert fields based on Milvus data type.
+		switch col.Type() {
+
+		case entity.FieldTypeFloatVector:
+			value, err := col.Get(0)
+			if err != nil {
+				return vectordb.Data{}, v.error(
+					fmt.Errorf("failed to retrieve dense vector %q: %w", fieldName, err),
+					"GetByID-006",
+					"failed to retrieve dense vector",
+				)
+			}
+
+			embedding, ok := value.(entity.FloatVector)
+			if !ok {
+				return vectordb.Data{}, v.error(
+					fmt.Errorf("unexpected dense vector type for field %q: %T", fieldName, value),
+					"GetByID-007",
+					"unexpected dense vector type",
+				)
+			}
+
+			data.DenseEmbeddings[vectordb.DenseEmbeddingName(fieldName)] = []float32(embedding)
+
+		case entity.FieldTypeSparseVector:
+			value, err := col.Get(0)
+			if err != nil {
+				return vectordb.Data{}, v.error(
+					fmt.Errorf("failed to retrieve sparse vector %q: %w", fieldName, err),
+					"GetByID-008",
+					"failed to retrieve sparse vector",
+				)
+			}
+
+			sparseVector, ok := value.(entity.SparseEmbedding)
+			if !ok {
+				return vectordb.Data{}, v.error(
+					fmt.Errorf("unexpected sparse vector type for field %q: %T", fieldName, value),
+					"GetByID-009",
+					"unexpected sparse vector type",
+				)
+			}
+
+			indices := make([]uint32, 0, sparseVector.Len())
+			values := make([]float32, 0, sparseVector.Len())
+
+			for i := 0; i < sparseVector.Len(); i++ {
+				index, vectorValue, exists := sparseVector.Get(i)
+				if !exists {
+					continue
+				}
+
+				indices = append(indices, index)
+				values = append(values, vectorValue)
+			}
+
+			data.SparseEmbeddings[vectordb.SparseEmbeddingName(fieldName)] = vectordb.SparseEmbedding{
+				Indices: indices,
+				Values:  values,
+				Length:  uint32(sparseVector.Len()),
+			}
+
+		case entity.FieldTypeJSON:
+			value, err := col.Get(0)
+			if err != nil {
+				return vectordb.Data{}, v.error(
+					fmt.Errorf("failed to retrieve metadata: %w", err),
+					"GetByID-010",
+					"failed to retrieve metadata",
+				)
+			}
+
+			metadataBytes, ok := value.([]byte)
+			if !ok {
+				return vectordb.Data{}, v.error(
+					fmt.Errorf("unexpected metadata type: %T", value),
+					"GetByID-011",
+					"unexpected metadata type",
+				)
+			}
+
+			var metadata map[string]interface{}
+			if err := json.Unmarshal(metadataBytes, &metadata); err != nil {
+				return vectordb.Data{}, v.error(
+					fmt.Errorf("failed to unmarshal metadata: %w", err),
+					"GetByID-012",
+					"failed to unmarshal metadata",
+				)
+			}
+
+			normalizeMetadata(metadata)
+
+			data.Metadata = metadata
+		}
+	}
+
+	return data, nil
+}
 
 func (v *VectorDBConnector) CountVector(ctx context.Context, collection string) (int, error) {
 
 	result, err := v.client.Query(ctx,
 		milvusclient.NewQueryOption(collection).
 			WithFilter("").
-			WithOutputFields("count(*)"),
+			WithOutputFields("count(*)").
+			WithConsistencyLevel(entity.ClStrong),
 	)
 	if err != nil {
 		return 0, v.error(err,

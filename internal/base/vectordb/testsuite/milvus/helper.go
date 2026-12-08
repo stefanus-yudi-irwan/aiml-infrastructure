@@ -10,7 +10,7 @@ import (
 )
 
 var (
-	TEST_VECTOR_DIMENSION int = 512
+	TEST_VECTOR_DIMENSION int = 128
 	TEST_CONTENT_LENGTH   int = 3000
 )
 
@@ -31,6 +31,7 @@ func createTestCollectionConfig(collection string) milvus.CollectionConfig {
 					M:              milvus.HNSW_M_SMALL,
 					EFConstruction: milvus.HNSW_EF_CONSTRUCTION_SMALL,
 				},
+				Nullable: true,
 			},
 			{
 				Name:       vectordb.DenseEmbedding2Name,
@@ -44,6 +45,7 @@ func createTestCollectionConfig(collection string) milvus.CollectionConfig {
 					M:              milvus.HNSW_M_SMALL,
 					EFConstruction: milvus.HNSW_EF_CONSTRUCTION_SMALL,
 				},
+				Nullable: true,
 			},
 		},
 		SparseEmbeddingFields: []*milvus.SparseEmbeddingFieldConfig{
@@ -52,12 +54,14 @@ func createTestCollectionConfig(collection string) milvus.CollectionConfig {
 				DataType: milvus.DataFieldSparseFloatVector,
 				Distance: milvus.IP,
 				Index:    milvus.SPARSE_INVERTED_INDEX,
+				Nullable: true,
 			},
 			{
 				Name:     vectordb.SparseEmbedding2Name,
 				DataType: milvus.DataFieldSparseFloatVector,
 				Distance: milvus.IP,
 				Index:    milvus.SPARSE_INVERTED_INDEX,
+				Nullable: true,
 			},
 		},
 		DataFields: []*milvus.DataFieldConfig{
@@ -67,6 +71,7 @@ func createTestCollectionConfig(collection string) milvus.CollectionConfig {
 				PrimaryKey: true,
 				AutoID:     false,
 				MaxLength:  64,
+				Nullable:   false,
 			},
 			{
 				Name:       vectordb.DocumentIDColumnName,
@@ -74,6 +79,7 @@ func createTestCollectionConfig(collection string) milvus.CollectionConfig {
 				PrimaryKey: false,
 				AutoID:     false,
 				MaxLength:  64,
+				Nullable:   false,
 			},
 			{
 				Name:       vectordb.ChunkIDColumnName,
@@ -81,6 +87,7 @@ func createTestCollectionConfig(collection string) milvus.CollectionConfig {
 				PrimaryKey: false,
 				AutoID:     false,
 				MaxLength:  64,
+				Nullable:   false,
 			},
 			{
 				Name:       vectordb.ContentColumnName,
@@ -88,6 +95,7 @@ func createTestCollectionConfig(collection string) milvus.CollectionConfig {
 				PrimaryKey: false,
 				AutoID:     false,
 				MaxLength:  65535,
+				Nullable:   false,
 			},
 			{
 				Name:       vectordb.MetadataColumnName,
@@ -95,6 +103,7 @@ func createTestCollectionConfig(collection string) milvus.CollectionConfig {
 				PrimaryKey: false,
 				AutoID:     false,
 				MaxLength:  65535,
+				Nullable:   true,
 			},
 		},
 		ShardNum: 1,

@@ -93,6 +93,7 @@ type DataFieldConfig struct {
 	PrimaryKey bool
 	AutoID     bool
 	MaxLength  int
+	Nullable   bool
 }
 
 func (v *DataFieldConfig) Validate() error {
@@ -117,6 +118,7 @@ type SparseEmbeddingFieldConfig struct {
 	Distance       DistanceType
 	Index          SparseIndexType
 	DropRatioBuild float64
+	Nullable       bool
 }
 
 type SparseIndexType string
@@ -167,6 +169,7 @@ type DenseEmbeddingFieldConfig struct {
 	HNSW       *HNSWConfig
 	IVF        *IVFConfig
 	DISKANN    *DISKANNConfig
+	Nullable   bool
 }
 
 func (v *DenseEmbeddingFieldConfig) Validate() error {
@@ -236,10 +239,10 @@ const (
 type DistanceType string
 
 var (
-	COSINE    DistanceType = "cosine"
-	L2        DistanceType = "euclidean"
-	IP        DistanceType = "inner_product"
-	MANHATTAN DistanceType = "manhattan"
+	COSINE    DistanceType = "COSINE"
+	L2        DistanceType = "L2"
+	IP        DistanceType = "IP"
+	MANHATTAN DistanceType = "MANHATTAN"
 )
 
 // HNSW graph connectivity.
