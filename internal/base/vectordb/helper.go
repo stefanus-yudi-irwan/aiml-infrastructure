@@ -1,0 +1,78 @@
+package vectordb
+
+import (
+	"errors"
+	"math"
+)
+
+func CosineSimilarity(a, b []float32) (float32, error) {
+	if len(a) != len(b) {
+		return 0, errors.New("vectors must have the same dimension")
+	}
+
+	if len(a) == 0 {
+		return 0, errors.New("vectors must not be empty")
+	}
+
+	var dotProduct float32
+	var normA float32
+	var normB float32
+
+	for i := range a {
+		dotProduct += a[i] * b[i]
+		normA += a[i] * a[i]
+		normB += b[i] * b[i]
+	}
+
+	if normA == 0 || normB == 0 {
+		return 0, errors.New("cosine similarity is undefined for zero vectors")
+	}
+
+	return dotProduct / (float32(math.Sqrt(float64(normA))) * float32(math.Sqrt(float64(normB)))), nil
+}
+
+func NormalizeMetadata(metadata map[string]interface{}) {
+	for key, value := range metadata {
+		items, ok := value.([]interface{})
+		if !ok {
+			continue
+		}
+
+		if values, ok := ToTypedSlice[string](items); ok {
+			metadata[key] = values
+		} else if values, ok := ToTypedSlice[bool](items); ok {
+			metadata[key] = values
+		} else if values, ok := ToTypedSlice[float64](items); ok {
+			metadata[key] = values
+		}
+	}
+}
+
+func ToTypedSlice[T any](items []interface{}) ([]T, bool) {
+	result := make([]T, len(items))
+
+	for index, item := range items {
+		value, ok := item.(T)
+		if !ok {
+			return nil, false
+		}
+		result[index] = value
+	}
+
+	return result, true
+}
+
+func NormalizeVector(vector []float32) []float32 {
+	var normValue float32
+	for _, value := range vector {
+		normValue += value * value
+	}
+	normValue = float32(math.Sqrt(float64(normValue)))
+
+	normVector := make([]float32, len(vector))
+	for index, value := range vector {
+		normVector[index] = value / normValue
+	}
+
+	return normVector
+}

@@ -1,0 +1,314 @@
+package pgvector
+
+import (
+	"aiml-infrastructure/internal/base/vectordb"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+)
+
+func createCollectionQuery(collectionConfig CollectionConfig) (string, string, error) {
+
+	collectionName := strings.Split(collectionConfig.Name, ".")
+
+	schemaName := pgx.Identifier{collectionName[0]}.Sanitize()
+	tableName := pgx.Identifier{collectionName[0], collectionName[1]}.Sanitize()
+
+	var query strings.Builder
+	fmt.Fprintf(&query, `CREATE SCHEMA IF NOT EXISTS %s;`, schemaName)
+
+	var columns []string
+
+	// Add regular datafields
+	for _, field := range collectionConfig.DataFields {
+		columnType, err := toPostgresDataType(field)
+		if err != nil {
+			return "", "", err
+		}
+
+		column := fmt.Sprintf(
+			"%s %s",
+			pgx.Identifier{field.Name}.Sanitize(),
+			columnType,
+		)
+
+		if field.PrimaryKey {
+			column += " PRIMARY KEY"
+		}
+
+		columns = append(columns, column)
+	}
+
+	// Add vector embedding fields
+	for _, field := range collectionConfig.DenseEmbeddingFields {
+		columnName := pgx.Identifier{fmt.Sprintf("%s_%s",
+			vectordb.DenseEmbeddingsColumnName, field.Name)}.Sanitize()
+
+		columns = append(columns, fmt.Sprintf(
+			"%s vector(%d)", columnName, field.Dimension))
+	}
+
+	// Add sparse embedding fields
+	for _, field := range collectionConfig.SparseEmbeddingFields {
+		columnName := pgx.Identifier{fmt.Sprintf("%s_%s",
+			vectordb.SparseEmbeddingsColumnName, field.Name)}.Sanitize()
+		columns = append(columns, fmt.Sprintf(
+			"%s sparsevec(%d)", columnName, field.Dimension))
+	}
+
+	fmt.Fprintf(&query, `CREATE TABLE IF NOT EXISTS %s (%s);`,
+		tableName,
+		strings.Join(columns, ",\n	"),
+	)
+
+	// Create one vector index for each embedding field.
+	for _, field := range collectionConfig.DenseEmbeddingFields {
+		operatorClass, err := toPgvectorDenseDistance(field.Distance)
+		if err != nil {
+			return "", "", fmt.Errorf("embedding field %q: %w",
+				field.Name, err)
+		}
+
+		indexName := pgx.Identifier{collectionName[1] + "_" + string(field.Name) + "_" + strings.ToLower(string(field.Index)) + "_idx"}.Sanitize()
+
+		switch field.Index {
+		case HNSW:
+			fmt.Fprintf(
+				&query,
+				`
+				CREATE INDEX IF NOT EXISTS %s
+				ON %s
+				USING hnsw (%s %s)
+				WITH (m = %d, ef_construction = %d);
+				`,
+				indexName,
+				tableName,
+				pgx.Identifier{fmt.Sprintf("%s_%s", vectordb.DenseEmbeddingsColumnName, field.Name)}.Sanitize(),
+				operatorClass,
+				field.HNSW.M,
+				field.HNSW.EFConstruction,
+			)
+
+		case IVFFLAT:
+			if field.Distance == MANHATTAN {
+				return "", "", fmt.Errorf(
+					"ivfflat does not support distance %q",
+					field.Distance,
+				)
+			}
+
+			fmt.Fprintf(
+				&query,
+				`
+				CREATE INDEX IF NOT EXISTS %s
+				ON %s
+				USING ivfflat (%s %s)
+				WITH (lists = %d);
+				`,
+				indexName,
+				tableName,
+				pgx.Identifier{fmt.Sprintf("%s_%s", vectordb.SparseEmbeddingsColumnName, field.Name)}.Sanitize(),
+				operatorClass,
+				field.IVF.IVFFlatLists,
+			)
+
+		default:
+			return "", "", fmt.Errorf(
+				"unsupported pgvector index type: %s",
+				field.Index,
+			)
+		}
+	}
+
+	// Create one HNSW index for each sparse embedding field.
+	for _, field := range collectionConfig.SparseEmbeddingFields {
+		operatorClass, err := toPgvectorSparseDistance(field.Distance)
+		if err != nil {
+			return "", "", fmt.Errorf("sparse embedding field %q:%q", field.Name, err)
+		}
+
+		columnName := pgx.Identifier{fmt.Sprintf("%s_%s", vectordb.SparseEmbeddingsColumnName, field.Name)}.Sanitize()
+		indexName := pgx.Identifier{collectionName[1] + "_" + string(field.Name) + "_hnsw_idx"}.Sanitize()
+
+		fmt.Fprintf(&query,
+			`
+			CREATE INDEX IF NOT EXISTS %s
+			ON %s
+			USING hnsw (%s %s)
+			WITH (m = %d, ef_construction = %d);
+			`,
+			indexName,
+			tableName,
+			columnName,
+			operatorClass,
+			field.HNSW.M,
+			field.HNSW.EFConstruction,
+		)
+	}
+
+	return schemaName, query.String(), nil
+}
+
+func toPostgresDataType(field *DataFieldConfig) (string, error) {
+	switch strings.ToLower(field.DataType) {
+	case DataTypeUUID:
+		return "UUID", nil
+	case DataTypeText:
+		return "TEXT", nil
+	case DataTypeVarchar:
+		if field.MaxLength <= 0 {
+			return "", fmt.Errorf(
+				"field %q: varchar requires a positive max length",
+				field.Name,
+			)
+		}
+		return fmt.Sprintf("VARCHAR(%d)", field.MaxLength), nil
+	case DataTypeInteger:
+		return "INTEGER", nil
+	case DataTypeBigInteger:
+		return "BIGINT", nil
+	case DataTypeFloat:
+		return "REAL", nil
+	case DataTypeDouble:
+		return "DOUBLE PRECISION", nil
+	case DataTypeBoolean:
+		return "BOOLEAN", nil
+	case DataTypeJSON:
+		return "JSONB", nil
+	case DataTypeTimestamp:
+		return "TIMESTAMP", nil
+	case DataTypeTimestampz:
+		return "TIMESTAMPTZ", nil
+	default:
+		return "", fmt.Errorf(
+			"unsupported PostgreSQL data type %q for field %q",
+			field.DataType,
+			field.Name,
+		)
+	}
+}
+
+func toPgvectorDenseDistance(distance DistanceType) (string, error) {
+	switch distance {
+	case COSINE:
+		return "vector_cosine_ops", nil
+	case L2:
+		return "vector_l2_ops", nil
+	case IP:
+		return "vector_ip_ops", nil
+	case MANHATTAN:
+		return "vector_l1_ops", nil
+	default:
+		return "", fmt.Errorf(
+			"unsupported distance type: %s",
+			distance,
+		)
+	}
+}
+
+func toPgvectorSparseDistance(distance DistanceType) (string, error) {
+	switch distance {
+	case COSINE:
+		return "sparsevec_cosine_ops", nil
+	case L2:
+		return "sparsevec_l2_ops", nil
+	case IP:
+		return "sparsevec_ip_ops", nil
+	case MANHATTAN:
+		return "sparsevec_l1_ops", nil
+	default:
+		return "", fmt.Errorf(
+			"unsupported distance type: %s",
+			distance,
+		)
+	}
+}
+
+func convertToPgvectorSparse(embedding vectordb.SparseEmbedding) (string, error) {
+	// validate for pgvector sparse embedding require length
+	if embedding.Length <= 0 {
+		return "", errors.New("length of sparse embedding cannot be zero")
+	}
+	// Example assumes the indices are already 1-based.
+	var builder strings.Builder
+	builder.WriteString("{")
+	for i, index := range embedding.Indices {
+		if i > 0 {
+			builder.WriteString(",")
+		}
+
+		pgVectorIndex := index + 1
+		builder.WriteString(
+			fmt.Sprintf("%d:%g",
+				pgVectorIndex,
+				embedding.Values[i]),
+		)
+	}
+	builder.WriteString("}")
+
+	sparseVec := fmt.Sprintf("%s/%d",
+		builder.String(), embedding.Length)
+	return sparseVec, nil
+}
+
+func convertFromPgvectorSparse(sparseVec string) (vectordb.SparseEmbedding, error) {
+	parts := strings.Split(sparseVec, "/")
+	if len(parts) != 2 {
+		return vectordb.SparseEmbedding{}, errors.New("invalid sparse vector format")
+	}
+
+	length, err := strconv.Atoi(parts[1])
+	if err != nil {
+		return vectordb.SparseEmbedding{}, fmt.Errorf("invalid length in sparse vector: %v", err)
+	}
+
+	indicesAndValues := strings.Trim(parts[0], "{}")
+	if indicesAndValues == "" {
+		return vectordb.SparseEmbedding{
+			Length:  uint32(length),
+			Indices: []uint32{},
+			Values:  []float32{},
+		}, nil
+	}
+
+	pairs := strings.Split(indicesAndValues, ",")
+	indices := make([]uint32, len(pairs))
+	values := make([]float32, len(pairs))
+
+	for i, pair := range pairs {
+		subParts := strings.Split(pair, ":")
+		if len(subParts) != 2 {
+			return vectordb.SparseEmbedding{}, errors.New("invalid index:value pair in sparse vector")
+		}
+
+		index, err := strconv.Atoi(subParts[0])
+		if err != nil {
+			return vectordb.SparseEmbedding{}, fmt.Errorf("invalid index in sparse vector: %v", err)
+		}
+		indices[i] = uint32(index - 1) // Convert back to 0-based index
+
+		value, err := strconv.ParseFloat(subParts[1], 32)
+		if err != nil {
+			return vectordb.SparseEmbedding{}, fmt.Errorf("invalid value in sparse vector: %v", err)
+		}
+		values[i] = float32(value)
+	}
+
+	return vectordb.SparseEmbedding{
+		Length:  uint32(length),
+		Indices: indices,
+		Values:  values,
+	}, nil
+}
+
+func collectionConfigAssertion(config vectordb.ICollectionConfig) (*CollectionConfig, error) {
+	collectionConfig, ok := config.(*CollectionConfig)
+	if !ok || collectionConfig == nil {
+		return nil, fmt.Errorf("expected *%T, got %T", &CollectionConfig{}, config)
+	}
+
+	return collectionConfig, nil
+}
