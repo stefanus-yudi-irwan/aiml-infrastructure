@@ -35,3 +35,18 @@ const (
 	IVF_NLIST_LARGE  = 4096
 	IVF_NLIST_MAX    = 65536
 )
+
+const (
+	DataTypeVarchar    = "varchar"
+	DataTypeText       = "text"
+	DataTypeUUID       = "uuid"
+	DataTypeInteger    = "integer"
+	DataTypeBigInteger = "bigint"
+	DataTypeFloat      = "float"
+	DataTypeDouble     = "double"
+	DataTypeBoolean    = "bool"
+	DataTypeJSON       = "json"
+	DataTypeTimestamp  = "timestamp"
+	DataTypeTimestampz = "timestampz"
+	DataTypeVector     = "vector"
+)

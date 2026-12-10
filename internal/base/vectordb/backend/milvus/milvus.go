@@ -578,19 +578,19 @@ func (v *VectorDBConnector) Close() error {
 
 // method outside of the VectorDBConnector interface
 
-func (v *VectorDBConnector) LoadCollection(ctx context.Context, name string) error {
+func (v *VectorDBConnector) LoadCollection(ctx context.Context, collection string) error {
 	task, err := v.client.LoadCollection(ctx,
-		milvusclient.NewLoadCollectionOption(name))
+		milvusclient.NewLoadCollectionOption(collection))
 	if err != nil {
 		return v.error(err,
 			"LoadCollection-001",
-			fmt.Sprintf("failed to load collection %q", name))
+			fmt.Sprintf("failed to load collection %q", collection))
 	}
 
 	if err := task.Await(ctx); err != nil {
 		return v.error(err,
 			"LoadCollection-002",
-			fmt.Sprintf("failed to load collection %q", name))
+			fmt.Sprintf("failed to load collection %q", collection))
 	}
 
 	return nil

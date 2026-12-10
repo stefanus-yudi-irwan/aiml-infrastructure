@@ -154,11 +154,11 @@ func createCollectionQuery(collectionConfig CollectionConfig) (string, string, e
 
 func toPostgresDataType(field *DataFieldConfig) (string, error) {
 	switch strings.ToLower(field.DataType) {
-	case vectordb.DataTypeUUID:
+	case DataTypeUUID:
 		return "UUID", nil
-	case vectordb.DataTypeText:
+	case DataTypeText:
 		return "TEXT", nil
-	case vectordb.DataTypeVarchar:
+	case DataTypeVarchar:
 		if field.MaxLength <= 0 {
 			return "", fmt.Errorf(
 				"field %q: varchar requires a positive max length",
@@ -166,21 +166,21 @@ func toPostgresDataType(field *DataFieldConfig) (string, error) {
 			)
 		}
 		return fmt.Sprintf("VARCHAR(%d)", field.MaxLength), nil
-	case vectordb.DataTypeInteger:
+	case DataTypeInteger:
 		return "INTEGER", nil
-	case vectordb.DataTypeBigInteger:
+	case DataTypeBigInteger:
 		return "BIGINT", nil
-	case vectordb.DataTypeFloat:
+	case DataTypeFloat:
 		return "REAL", nil
-	case vectordb.DataTypeDouble:
+	case DataTypeDouble:
 		return "DOUBLE PRECISION", nil
-	case vectordb.DataTypeBoolean:
+	case DataTypeBoolean:
 		return "BOOLEAN", nil
-	case vectordb.DataTypeJSON:
+	case DataTypeJSON:
 		return "JSONB", nil
-	case vectordb.DataTypeTimestamp:
+	case DataTypeTimestamp:
 		return "TIMESTAMP", nil
-	case vectordb.DataTypeTimestampz:
+	case DataTypeTimestampz:
 		return "TIMESTAMPTZ", nil
 	default:
 		return "", fmt.Errorf(

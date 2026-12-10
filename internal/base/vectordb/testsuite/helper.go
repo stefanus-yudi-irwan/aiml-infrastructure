@@ -8,44 +8,65 @@ import (
 	"github.com/google/uuid"
 )
 
-// dataGenerator builds mock vectordb.Data according to the backend Options.
-type dataGenerator struct {
-	opts Options
+type TestDataGenerator struct {
+	BatchSize                 int
+	BatchDataCount            int
+	DenseVectorDimension      int
+	SparseVectorDimension     int
+	TextContentLength         int
+	RandomSparseIndices       bool
+	NormalizedDenseEmbeddings bool
+	UnorderedSparseEmbeddings bool
 }
 
-func (g dataGenerator) denseEmbeddings() map[vectordb.DenseEmbeddingName][]float32 {
+func (g *TestDataGenerator) generateTestData(id string) vectordb.Data {
+	data := g.generateTestDataIdentity(id)
+	data.DenseEmbeddings = g.generateDenseEmbeddings()
+	data.SparseEmbeddings = g.generateSparseEmbeddings()
+	data.Metadata = generateMetadata()
+	return data
+}
+
+func (g *TestDataGenerator) generateTestDataIdentity(id string) vectordb.Data {
+	return vectordb.Data{
+		ID:         id,
+		DocumentID: uuid.New().String(),
+		ChunkID:    uuid.New().String(),
+		Content:    generateRandomString(g.TextContentLength),
+	}
+}
+
+func (g *TestDataGenerator) generateDenseEmbeddings() map[vectordb.DenseEmbeddingName][]float32 {
 	return map[vectordb.DenseEmbeddingName][]float32{
-		vectordb.DenseEmbedding1Name: generateRandomVector(TEST_VECTOR_DIMENSION),
-		vectordb.DenseEmbedding2Name: generateRandomVector(TEST_VECTOR_DIMENSION),
+		vectordb.DenseEmbedding1Name: generateRandomVector(g.DenseVectorDimension),
+		vectordb.DenseEmbedding2Name: generateRandomVector(g.DenseVectorDimension),
 	}
 }
 
-func (g dataGenerator) sparseEmbedding() vectordb.SparseEmbedding {
+func (g *TestDataGenerator) generateSparseEmbedding() vectordb.SparseEmbedding {
 	embedding := vectordb.SparseEmbedding{
-		Values: generateRandomVector(TEST_VECTOR_DIMENSION),
+		Values: generateRandomVector(g.SparseVectorDimension),
 	}
 
-	if g.opts.RandomSparseIndices {
-		embedding.Indices = generateRandomIndices(TEST_VECTOR_DIMENSION)
+	if g.RandomSparseIndices {
+		embedding.Indices = generateRandomIndices(g.SparseVectorDimension)
 	} else {
-		embedding.Indices = generateSequentialIndices(TEST_VECTOR_DIMENSION)
+		embedding.Indices = generateSequentialIndices(g.SparseVectorDimension)
 	}
 
-	if g.opts.SetSparseLength {
-		embedding.Length = uint32(TEST_VECTOR_DIMENSION)
-	}
+	embedding.Length = uint32(g.SparseVectorDimension)
 
 	return embedding
 }
 
-func (g dataGenerator) sparseEmbeddings() map[vectordb.SparseEmbeddingName]vectordb.SparseEmbedding {
+func (g *TestDataGenerator) generateSparseEmbeddings() map[vectordb.SparseEmbeddingName]vectordb.SparseEmbedding {
 	return map[vectordb.SparseEmbeddingName]vectordb.SparseEmbedding{
-		vectordb.SparseEmbedding1Name: g.sparseEmbedding(),
-		vectordb.SparseEmbedding2Name: g.sparseEmbedding(),
+		vectordb.SparseEmbedding1Name: g.generateSparseEmbedding(),
+		vectordb.SparseEmbedding2Name: g.generateSparseEmbedding(),
 	}
 }
 
-func testMetadata() map[string]interface{} {
+func generateMetadata() map[string]interface{} {
 	return map[string]interface{}{
 		"person":        []string{"personA", "personB", "personC"},
 		"place":         []string{"placeA", "placeB", "placeC"},
@@ -62,8 +83,7 @@ func testMetadata() map[string]interface{} {
 	}
 }
 
-// identity returns only the identity fields (ID, DocumentID, ChunkID, Content) of data.
-func identity(data vectordb.Data) vectordb.Data {
+func takeDataIdentity(data vectordb.Data) vectordb.Data {
 	return vectordb.Data{
 		ID:         data.ID,
 		DocumentID: data.DocumentID,
@@ -72,66 +92,49 @@ func identity(data vectordb.Data) vectordb.Data {
 	}
 }
 
-func (g dataGenerator) generateTestData(id string) vectordb.Data {
-	data := g.generateTestDataIdentity(id)
-	data.DenseEmbeddings = g.denseEmbeddings()
-	data.SparseEmbeddings = g.sparseEmbeddings()
-	data.Metadata = testMetadata()
-	return data
-}
-
-func (g dataGenerator) generateTestDataIdentity(id string) vectordb.Data {
-	return vectordb.Data{
-		ID:         id,
-		DocumentID: uuid.New().String(),
-		ChunkID:    uuid.New().String(),
-		Content:    generateRandomString(TEST_CONTENT_LENGTH),
-	}
-}
-
-func (g dataGenerator) insertDenseEmbeddings(data vectordb.Data) vectordb.Data {
-	result := identity(data)
-	result.DenseEmbeddings = g.denseEmbeddings()
+func (g *TestDataGenerator) insertDenseEmbeddings(data vectordb.Data) vectordb.Data {
+	result := takeDataIdentity(data)
+	result.DenseEmbeddings = g.generateDenseEmbeddings()
 	return result
 }
 
-func (g dataGenerator) insertSparseEmbeddings(data vectordb.Data) vectordb.Data {
-	result := identity(data)
-	result.SparseEmbeddings = g.sparseEmbeddings()
+func (g *TestDataGenerator) insertSparseEmbeddings(data vectordb.Data) vectordb.Data {
+	result := takeDataIdentity(data)
+	result.SparseEmbeddings = g.generateSparseEmbeddings()
 	return result
 }
 
-func (g dataGenerator) insertMetadata(data vectordb.Data) vectordb.Data {
-	result := identity(data)
-	result.Metadata = testMetadata()
+func (g *TestDataGenerator) insertMetadata(data vectordb.Data) vectordb.Data {
+	result := takeDataIdentity(data)
+	result.Metadata = generateMetadata()
 	return result
 }
 
-func mapData[T any](items []T, fn func(T) vectordb.Data) []vectordb.Data {
+func mapData[T any](items []T, dataGenerator func(T) vectordb.Data) []vectordb.Data {
 	result := make([]vectordb.Data, len(items))
 	for index, item := range items {
-		result[index] = fn(item)
+		result[index] = dataGenerator(item)
 	}
 	return result
 }
 
-func (g dataGenerator) generateBulkTestData(dataID []string) []vectordb.Data {
+func (g *TestDataGenerator) generateBulkTestData(dataID []string) []vectordb.Data {
 	return mapData(dataID, g.generateTestData)
 }
 
-func (g dataGenerator) generateBulkTestDataIdentity(dataID []string) []vectordb.Data {
+func (g *TestDataGenerator) generateBulkTestDataIdentity(dataID []string) []vectordb.Data {
 	return mapData(dataID, g.generateTestDataIdentity)
 }
 
-func (g dataGenerator) insertBulkDenseEmbeddings(arrayData []vectordb.Data) []vectordb.Data {
+func (g *TestDataGenerator) insertBulkDenseEmbeddings(arrayData []vectordb.Data) []vectordb.Data {
 	return mapData(arrayData, g.insertDenseEmbeddings)
 }
 
-func (g dataGenerator) insertBulkSparseEmbeddings(arrayData []vectordb.Data) []vectordb.Data {
+func (g *TestDataGenerator) insertBulkSparseEmbeddings(arrayData []vectordb.Data) []vectordb.Data {
 	return mapData(arrayData, g.insertSparseEmbeddings)
 }
 
-func (g dataGenerator) insertBulkMetadata(arrayData []vectordb.Data) []vectordb.Data {
+func (g *TestDataGenerator) insertBulkMetadata(arrayData []vectordb.Data) []vectordb.Data {
 	return mapData(arrayData, g.insertMetadata)
 }
 

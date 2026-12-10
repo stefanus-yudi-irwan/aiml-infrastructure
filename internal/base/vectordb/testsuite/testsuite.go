@@ -1,7 +1,3 @@
-// Package testsuite holds the integration test cases shared by every vector
-// DB backend. Each backend folder (testsuite/milvus, testsuite/qdrant, ...)
-// only describes how to connect and which collection to use, then runs the
-// shared cases with suite.Run(t, testsuite.New(backend)).
 package testsuite
 
 import (
@@ -15,63 +11,33 @@ import (
 	"github.com/stretchr/testify/suite"
 )
 
-// Shared by every backend: the collection configs and the generated test data use these.
 const (
-	// TEST_VECTOR_DIMENSION is the dimension of the dense and sparse embeddings.
-	TEST_VECTOR_DIMENSION int = 128
-	// TEST_CONTENT_LENGTH is the length of the generated content string.
-	TEST_CONTENT_LENGTH int = 3000
+	TEST_DENSE_VECTOR_DIMENSION     int = 256
+	TEST_SPARSE_VECTOR_DIMENSION    int = 128
+	TEST_TEXT_CONTENT_LENGTH        int = 1000
+	TEST_GENERATOR_DATA_BATCH_SIZE  int = 100
+	TEST_GENERATOR_DATA_TOTAL_COUNT int = 1000
 )
 
-// Options tunes the shared test cases for one backend.
-type Options struct {
-	// BatchSize is the batch number passed to UpsertBatch and DeleteBatch.
-	BatchSize int
-	// BatchDataCount is how many records the batch tests insert; half of them are deleted.
-	BatchDataCount int
-
-	// RandomSparseIndices generates random uint32 sparse indices instead of 0..dim-1.
-	RandomSparseIndices bool
-	// SetSparseLength fills SparseEmbedding.Length with TEST_VECTOR_DIMENSION.
-	SetSparseLength bool
-
-	// NormalizedDenseEmbeddings: the backend normalizes dense vectors on write
-	// (for example COSINE in qdrant and weaviate), so compare against the normalized input.
-	NormalizedDenseEmbeddings bool
-	// UnorderedSparseEmbeddings: the backend may return sparse entries in another
-	// order, so sort both sides by index before comparing.
-	UnorderedSparseEmbeddings bool
-}
-
-// Backend describes one vector DB implementation under test.
-type Backend struct {
-	// Connect builds the connector. It runs in SetupSuite, from the backend's
-	// test folder, so it can load that folder's .env.
-	Connect func(t *testing.T) vectordb.IVectorDBConnector
-	// CollectionName is the name of Collection.
-	CollectionName string
-	// Collection is the config used to create the test collection.
-	Collection vectordb.ICollectionConfig
-	// PrepareCollection, if set, runs after the collection is created and before
-	// any data is written to it (for example milvus LoadCollection).
+type VectorDBBackend struct {
+	Connect           func(t *testing.T) vectordb.IVectorDBConnector
+	CollectionName    string
+	Collection        vectordb.ICollectionConfig
 	PrepareCollection func(ctx context.Context, connector vectordb.IVectorDBConnector, collection string) error
-
-	Options Options
+	DataGenerator     TestDataGenerator
 }
 
-// VectorDBTestSuite runs the same integration test cases against any backend.
 type VectorDBTestSuite struct {
 	suite.Suite
-	backend   Backend
-	gen       dataGenerator
-	Connector vectordb.IVectorDBConnector
+	backend       VectorDBBackend
+	dataGenerator TestDataGenerator
+	connector     vectordb.IVectorDBConnector
 }
 
-// New returns a suite for backend, ready for suite.Run.
-func New(backend Backend) *VectorDBTestSuite {
+func NewVectorDBTestSuite(backend VectorDBBackend) *VectorDBTestSuite {
 	return &VectorDBTestSuite{
-		backend: backend,
-		gen:     dataGenerator{opts: backend.Options},
+		backend:       backend,
+		dataGenerator: backend.DataGenerator,
 	}
 }
 
@@ -80,52 +46,178 @@ func (v *VectorDBTestSuite) SetupSuite() {
 	require.NotNil(v.T(), v.backend.Collection, "Backend.Collection is required")
 	require.NotEmpty(v.T(), v.backend.CollectionName, "Backend.CollectionName is required")
 
-	v.Connector = v.backend.Connect(v.T())
-	require.NotNil(v.T(), v.Connector)
+	v.connector = v.backend.Connect(v.T())
+	require.NotNil(v.T(), v.connector)
 }
 
 func (v *VectorDBTestSuite) TearDownSuite() {
-	if v.Connector == nil {
+	if v.connector == nil {
 		return
 	}
 
-	err := v.Connector.FlushAll(v.T().Context())
+	err := v.connector.FlushAll(v.T().Context())
 	assert.NoError(v.T(), err)
 
-	err = v.Connector.Close()
+	err = v.connector.Close()
 	assert.NoError(v.T(), err)
 }
 
-func (v *VectorDBTestSuite) collection() string {
-	return v.backend.CollectionName
+func (v *VectorDBTestSuite) Test001ManageCollection() {
+	v.createCollection()
+
+	isExists, err := v.connector.IsCollectionExists(v.T().Context(), v.backend.CollectionName)
+	assert.NoError(v.T(), err)
+	assert.Equal(v.T(), true, isExists)
+
+	v.deleteCollection()
+
+	isExists, err = v.connector.IsCollectionExists(v.T().Context(), v.backend.CollectionName)
+	assert.NoError(v.T(), err)
+	assert.Equal(v.T(), false, isExists)
 }
 
-// createCollection creates the test collection and runs PrepareCollection.
+func (v *VectorDBTestSuite) Test002ManageSingleData() {
+	v.createCollection()
+
+	testDataID := uuid.New().String()
+	dataInsert := v.dataGenerator.generateTestData(testDataID)
+	assert.NoError(v.T(), dataInsert.Validate())
+
+	err := v.connector.Upsert(v.T().Context(), v.backend.CollectionName, dataInsert)
+	assert.NoError(v.T(), err)
+
+	v.assertCountInCollection(1)
+	v.assertStoredInCollection(dataInsert, dataInsert, dataInsert, dataInsert)
+
+	err = v.connector.Delete(v.T().Context(), v.backend.CollectionName, testDataID)
+	assert.NoError(v.T(), err)
+
+	v.assertCountInCollection(0)
+	v.deleteCollection()
+}
+
+func (v *VectorDBTestSuite) Test003ManageBatchData() {
+	v.createCollection()
+
+	batchNumber := v.backend.DataGenerator.BatchSize
+	dataInsertID := generateBulkTestDataID(v.backend.DataGenerator.BatchDataCount)
+	dataInsertIDHalf := dataInsertID[:len(dataInsertID)/2]
+	dataInsert := v.dataGenerator.generateBulkTestData(dataInsertID)
+
+	for _, data := range dataInsert {
+		assert.NoError(v.T(), data.Validate())
+	}
+
+	err := v.connector.UpsertBatch(v.T().Context(), v.backend.CollectionName, dataInsert, batchNumber)
+	assert.NoError(v.T(), err)
+
+	v.assertCountInCollection(len(dataInsertID))
+	for _, data := range dataInsert {
+		v.assertStoredInCollection(data, data, data, data)
+	}
+
+	err = v.connector.DeleteBatch(v.T().Context(), v.backend.CollectionName, dataInsertIDHalf, batchNumber)
+	assert.NoError(v.T(), err)
+
+	v.assertCountInCollection(len(dataInsertID) - len(dataInsertIDHalf))
+
+	err = v.connector.FlushCollection(v.T().Context(), v.backend.CollectionName)
+	assert.NoError(v.T(), err)
+
+	v.assertCountInCollection(0)
+	v.deleteCollection()
+}
+
+func (v *VectorDBTestSuite) Test004ManageSinglePartialData() {
+	v.createCollection()
+
+	dataKey := uuid.New().String()
+	dataIdentity := v.dataGenerator.generateTestDataIdentity(dataKey)
+
+	dataDense := v.dataGenerator.insertDenseEmbeddings(dataIdentity)
+	err := v.connector.Upsert(v.T().Context(), v.backend.CollectionName, dataDense)
+	assert.NoError(v.T(), err)
+
+	dataSparse := v.dataGenerator.insertSparseEmbeddings(dataIdentity)
+	err = v.connector.Upsert(v.T().Context(), v.backend.CollectionName, dataSparse)
+	assert.NoError(v.T(), err)
+
+	dataMetadata := v.dataGenerator.insertMetadata(dataIdentity)
+	err = v.connector.Upsert(v.T().Context(), v.backend.CollectionName, dataMetadata)
+	assert.NoError(v.T(), err)
+
+	v.assertCountInCollection(1)
+	v.assertStoredInCollection(dataIdentity, dataDense, dataSparse, dataMetadata)
+
+	// test delete stored data
+	err = v.connector.Delete(v.T().Context(), v.backend.CollectionName, dataKey)
+	assert.NoError(v.T(), err)
+
+	v.assertCountInCollection(0)
+	v.deleteCollection()
+}
+
+func (v *VectorDBTestSuite) Test005ManageBatchPartialData() {
+	v.createCollection()
+
+	batchNumber := v.backend.DataGenerator.BatchSize
+	dataInsertID := generateBulkTestDataID(v.backend.DataGenerator.BatchDataCount)
+	dataInsertIDHalf := dataInsertID[:len(dataInsertID)/2]
+	dataIdentity := v.dataGenerator.generateBulkTestDataIdentity(dataInsertID)
+
+	dataDense := v.dataGenerator.insertBulkDenseEmbeddings(dataIdentity)
+	err := v.connector.UpsertBatch(v.T().Context(), v.backend.CollectionName, dataDense, batchNumber)
+	assert.NoError(v.T(), err)
+
+	dataSparse := v.dataGenerator.insertBulkSparseEmbeddings(dataIdentity)
+	err = v.connector.UpsertBatch(v.T().Context(), v.backend.CollectionName, dataSparse, batchNumber)
+	assert.NoError(v.T(), err)
+
+	dataMetadata := v.dataGenerator.insertBulkMetadata(dataIdentity)
+	err = v.connector.UpsertBatch(v.T().Context(), v.backend.CollectionName, dataMetadata, batchNumber)
+	assert.NoError(v.T(), err)
+
+	v.assertCountInCollection(len(dataInsertID))
+
+	for index, data := range dataIdentity {
+		v.assertStoredInCollection(data, dataDense[index], dataSparse[index], dataMetadata[index])
+	}
+
+	err = v.connector.DeleteBatch(v.T().Context(), v.backend.CollectionName, dataInsertIDHalf, batchNumber)
+	assert.NoError(v.T(), err)
+
+	v.assertCountInCollection(len(dataInsertID) - len(dataInsertIDHalf))
+
+	err = v.connector.FlushCollection(v.T().Context(), v.backend.CollectionName)
+	assert.NoError(v.T(), err)
+
+	v.assertCountInCollection(0)
+	v.deleteCollection()
+}
+
 func (v *VectorDBTestSuite) createCollection() {
-	err := v.Connector.CreateCollection(v.T().Context(), v.backend.Collection)
+	err := v.connector.CreateCollection(v.T().Context(), v.backend.Collection)
 	assert.NoError(v.T(), err)
 
 	if v.backend.PrepareCollection != nil {
-		err = v.backend.PrepareCollection(v.T().Context(), v.Connector, v.collection())
+		err = v.backend.PrepareCollection(v.T().Context(), v.connector, v.backend.CollectionName)
 		assert.NoError(v.T(), err)
 	}
 }
 
 func (v *VectorDBTestSuite) deleteCollection() {
-	err := v.Connector.DeleteCollection(v.T().Context(), v.collection())
+	err := v.connector.DeleteCollection(v.T().Context(), v.backend.CollectionName)
 	assert.NoError(v.T(), err)
 }
 
-func (v *VectorDBTestSuite) assertCount(expected int) {
-	count, err := v.Connector.CountVector(v.T().Context(), v.collection())
+func (v *VectorDBTestSuite) assertCountInCollection(expected int) {
+	count, err := v.connector.CountVector(v.T().Context(), v.backend.CollectionName)
 	assert.NoError(v.T(), err)
 	assert.Equal(v.T(), expected, count)
 }
 
-// assertStored checks that the stored record with identity's ID matches the
-// identity fields, and the dense, sparse and metadata fields of the given sources.
-func (v *VectorDBTestSuite) assertStored(identity, dense, sparse, metadata vectordb.Data) {
-	dataGet, err := v.Connector.GetByID(v.T().Context(), v.collection(), identity.ID)
+func (v *VectorDBTestSuite) assertStoredInCollection(identity, dense, sparse, metadata vectordb.Data) {
+	dataGet, err := v.connector.GetByID(v.T().Context(), v.backend.CollectionName, identity.ID)
 	assert.NoError(v.T(), err)
 
 	assert.Equal(v.T(), identity.ID, dataGet.ID)
@@ -133,7 +225,7 @@ func (v *VectorDBTestSuite) assertStored(identity, dense, sparse, metadata vecto
 	assert.Equal(v.T(), identity.ChunkID, dataGet.ChunkID)
 	assert.Equal(v.T(), identity.Content, dataGet.Content)
 
-	if v.backend.Options.UnorderedSparseEmbeddings {
+	if v.backend.DataGenerator.UnorderedSparseEmbeddings {
 		assert.Equal(v.T(),
 			normalizeSparseEmbeddingsMap(sparse.SparseEmbeddings),
 			normalizeSparseEmbeddingsMap(dataGet.SparseEmbeddings))
@@ -142,7 +234,7 @@ func (v *VectorDBTestSuite) assertStored(identity, dense, sparse, metadata vecto
 	}
 
 	for key, vector := range dense.DenseEmbeddings {
-		if v.backend.Options.NormalizedDenseEmbeddings {
+		if v.backend.DataGenerator.NormalizedDenseEmbeddings {
 			vector = vectordb.NormalizeVector(vector)
 		}
 		cosineSimilarityScore, err := vectordb.CosineSimilarity(vector, dataGet.DenseEmbeddings[key])
@@ -151,164 +243,4 @@ func (v *VectorDBTestSuite) assertStored(identity, dense, sparse, metadata vecto
 	}
 
 	assert.Equal(v.T(), metadata.Metadata, dataGet.Metadata)
-}
-
-func (v *VectorDBTestSuite) Test001ManageCollection() {
-	// create test collection inside vector db
-	err := v.Connector.CreateCollection(v.T().Context(), v.backend.Collection)
-	assert.NoError(v.T(), err)
-
-	// check if collection exists in vector db
-	isExists, err := v.Connector.IsCollectionExists(v.T().Context(), v.collection())
-	assert.NoError(v.T(), err)
-	assert.Equal(v.T(), true, isExists)
-
-	// delete collection inside vector db
-	v.deleteCollection()
-
-	// check if collection still exists in vector db
-	isExists, err = v.Connector.IsCollectionExists(v.T().Context(), v.collection())
-	assert.NoError(v.T(), err)
-	assert.Equal(v.T(), false, isExists)
-}
-
-func (v *VectorDBTestSuite) Test002ManageSingleData() {
-	v.createCollection()
-
-	// create and validate mock test data
-	testDataID := uuid.New().String()
-	dataInsert := v.gen.generateTestData(testDataID)
-	assert.NoError(v.T(), dataInsert.Validate())
-
-	// insert test data into vector db
-	err := v.Connector.Upsert(v.T().Context(), v.collection(), dataInsert)
-	assert.NoError(v.T(), err)
-
-	// check if test data is inside vector db
-	v.assertCount(1)
-	v.assertStored(dataInsert, dataInsert, dataInsert, dataInsert)
-
-	// test delete stored data
-	err = v.Connector.Delete(v.T().Context(), v.collection(), testDataID)
-	assert.NoError(v.T(), err)
-
-	// check if collection is already empty
-	v.assertCount(0)
-
-	v.deleteCollection()
-}
-
-func (v *VectorDBTestSuite) Test003ManageBatchData() {
-	v.createCollection()
-
-	// create and validate bulk mock test data
-	batchNumber := v.backend.Options.BatchSize
-	dataInsertID := generateBulkTestDataID(v.backend.Options.BatchDataCount)
-	dataInsertIDHalf := dataInsertID[:len(dataInsertID)/2]
-	dataInsert := v.gen.generateBulkTestData(dataInsertID)
-
-	for _, data := range dataInsert {
-		assert.NoError(v.T(), data.Validate())
-	}
-
-	// insert test data into vector db
-	err := v.Connector.UpsertBatch(v.T().Context(), v.collection(), dataInsert, batchNumber)
-	assert.NoError(v.T(), err)
-
-	// check if test data is inside vector db
-	v.assertCount(len(dataInsertID))
-
-	// check if all stored test data comply with input data
-	for _, data := range dataInsert {
-		v.assertStored(data, data, data, data)
-	}
-
-	// delete half of the keys in batch
-	err = v.Connector.DeleteBatch(v.T().Context(), v.collection(), dataInsertIDHalf, batchNumber)
-	assert.NoError(v.T(), err)
-	v.assertCount(len(dataInsertID) - len(dataInsertIDHalf))
-
-	// test delete all stored data
-	err = v.Connector.FlushCollection(v.T().Context(), v.collection())
-	assert.NoError(v.T(), err)
-	v.assertCount(0)
-
-	v.deleteCollection()
-}
-
-func (v *VectorDBTestSuite) Test004ManageSinglePartialData() {
-	v.createCollection()
-
-	dataKey := uuid.New().String()
-	dataIdentity := v.gen.generateTestDataIdentity(dataKey)
-
-	// insert test data with dense embedding only into vector db
-	dataDense := v.gen.insertDenseEmbeddings(dataIdentity)
-	err := v.Connector.Upsert(v.T().Context(), v.collection(), dataDense)
-	assert.NoError(v.T(), err)
-
-	// insert test data with sparse embedding only into vector db
-	dataSparse := v.gen.insertSparseEmbeddings(dataIdentity)
-	err = v.Connector.Upsert(v.T().Context(), v.collection(), dataSparse)
-	assert.NoError(v.T(), err)
-
-	// insert test data with metadata only into vector db
-	dataMetadata := v.gen.insertMetadata(dataIdentity)
-	err = v.Connector.Upsert(v.T().Context(), v.collection(), dataMetadata)
-	assert.NoError(v.T(), err)
-
-	// check if the partial upserts were merged into one record
-	v.assertCount(1)
-	v.assertStored(dataIdentity, dataDense, dataSparse, dataMetadata)
-
-	// test delete stored data
-	err = v.Connector.Delete(v.T().Context(), v.collection(), dataKey)
-	assert.NoError(v.T(), err)
-	v.assertCount(0)
-
-	v.deleteCollection()
-}
-
-func (v *VectorDBTestSuite) Test005ManageBatchPartialData() {
-	v.createCollection()
-
-	// create bulk mock test data
-	batchNumber := v.backend.Options.BatchSize
-	dataInsertID := generateBulkTestDataID(v.backend.Options.BatchDataCount)
-	dataInsertIDHalf := dataInsertID[:len(dataInsertID)/2]
-	dataIdentity := v.gen.generateBulkTestDataIdentity(dataInsertID)
-
-	// insert test data with dense embedding only into vector db
-	dataDense := v.gen.insertBulkDenseEmbeddings(dataIdentity)
-	err := v.Connector.UpsertBatch(v.T().Context(), v.collection(), dataDense, batchNumber)
-	assert.NoError(v.T(), err)
-
-	// insert test data with sparse embedding only into vector db
-	dataSparse := v.gen.insertBulkSparseEmbeddings(dataIdentity)
-	err = v.Connector.UpsertBatch(v.T().Context(), v.collection(), dataSparse, batchNumber)
-	assert.NoError(v.T(), err)
-
-	// insert test data with metadata only into vector db
-	dataMetadata := v.gen.insertBulkMetadata(dataIdentity)
-	err = v.Connector.UpsertBatch(v.T().Context(), v.collection(), dataMetadata, batchNumber)
-	assert.NoError(v.T(), err)
-
-	// check if the partial upserts were merged into one record each
-	v.assertCount(len(dataInsertID))
-
-	for index, data := range dataIdentity {
-		v.assertStored(data, dataDense[index], dataSparse[index], dataMetadata[index])
-	}
-
-	// delete half of the keys in batch
-	err = v.Connector.DeleteBatch(v.T().Context(), v.collection(), dataInsertIDHalf, batchNumber)
-	assert.NoError(v.T(), err)
-	v.assertCount(len(dataInsertID) - len(dataInsertIDHalf))
-
-	// test delete all stored data
-	err = v.Connector.FlushCollection(v.T().Context(), v.collection())
-	assert.NoError(v.T(), err)
-	v.assertCount(0)
-
-	v.deleteCollection()
 }

@@ -4,6 +4,12 @@ import (
 	"aiml-infrastructure/internal/base/vectordb"
 	"aiml-infrastructure/internal/base/vectordb/backend/qdrant"
 	"aiml-infrastructure/internal/base/vectordb/testsuite"
+	"os"
+	"strconv"
+	"testing"
+
+	"github.com/joho/godotenv"
+	"github.com/stretchr/testify/require"
 )
 
 func createTestCollectionConfig(collection string) qdrant.CollectionConfig {
@@ -12,7 +18,7 @@ func createTestCollectionConfig(collection string) qdrant.CollectionConfig {
 		DenseEmbeddingFields: []*qdrant.DenseEmbeddingFieldConfig{
 			{
 				Name:      vectordb.DenseEmbedding1Name,
-				Dimension: testsuite.TEST_VECTOR_DIMENSION,
+				Dimension: testsuite.TEST_DENSE_VECTOR_DIMENSION,
 				Distance:  qdrant.COSINE,
 				Index:     qdrant.HNSW,
 				HNSW: &qdrant.HNSWConfig{
@@ -23,7 +29,7 @@ func createTestCollectionConfig(collection string) qdrant.CollectionConfig {
 			},
 			{
 				Name:      vectordb.DenseEmbedding2Name,
-				Dimension: testsuite.TEST_VECTOR_DIMENSION,
+				Dimension: testsuite.TEST_DENSE_VECTOR_DIMENSION,
 				Distance:  qdrant.COSINE,
 				Index:     qdrant.HNSW,
 				HNSW: &qdrant.HNSWConfig{
@@ -59,4 +65,24 @@ func createTestCollectionConfig(collection string) qdrant.CollectionConfig {
 		ReplicationFactor:      2,
 		WriteConsistencyFactor: 2,
 	}
+}
+
+func getEnvInteger(t *testing.T, key string) int {
+	value, err := strconv.Atoi(os.Getenv(key))
+	require.NoError(t, err, key)
+	return value
+}
+
+func connectVectorDB(t *testing.T) vectordb.IVectorDBConnector {
+	require.NoError(t, godotenv.Load(".env"))
+
+	connector, err := qdrant.NewVectorDBConnector(&qdrant.VectorDBConnectorConfig{
+		Host:   os.Getenv("HOST"),
+		Port:   getEnvInteger(t, "PORT"),
+		APIKey: os.Getenv("API_KEY"),
+	})
+
+	require.NoError(t, err)
+
+	return connector
 }

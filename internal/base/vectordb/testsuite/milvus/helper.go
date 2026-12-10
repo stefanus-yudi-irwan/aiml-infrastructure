@@ -4,7 +4,13 @@ import (
 	"aiml-infrastructure/internal/base/vectordb"
 	"aiml-infrastructure/internal/base/vectordb/backend/milvus"
 	"aiml-infrastructure/internal/base/vectordb/testsuite"
+	"context"
 	"fmt"
+	"os"
+	"testing"
+
+	"github.com/joho/godotenv"
+	"github.com/stretchr/testify/require"
 )
 
 func createTestCollectionConfig(collection string) milvus.CollectionConfig {
@@ -17,7 +23,7 @@ func createTestCollectionConfig(collection string) milvus.CollectionConfig {
 				DataType:   milvus.DataFieldFloatVector,
 				PrimaryKey: false,
 				AutoID:     false,
-				Dimension:  uint32(testsuite.TEST_VECTOR_DIMENSION),
+				Dimension:  uint32(testsuite.TEST_DENSE_VECTOR_DIMENSION),
 				Distance:   milvus.COSINE,
 				Index:      milvus.HNSW,
 				HNSW: &milvus.HNSWConfig{
@@ -31,7 +37,7 @@ func createTestCollectionConfig(collection string) milvus.CollectionConfig {
 				DataType:   milvus.DataFieldFloatVector,
 				PrimaryKey: false,
 				AutoID:     false,
-				Dimension:  uint32(testsuite.TEST_VECTOR_DIMENSION),
+				Dimension:  uint32(testsuite.TEST_DENSE_VECTOR_DIMENSION),
 				Distance:   milvus.COSINE,
 				Index:      milvus.HNSW,
 				HNSW: &milvus.HNSWConfig{
@@ -101,4 +107,24 @@ func createTestCollectionConfig(collection string) milvus.CollectionConfig {
 		},
 		ShardNum: 1,
 	}
+}
+
+func connectVectorDB(t *testing.T) vectordb.IVectorDBConnector {
+	require.NoError(t, godotenv.Load(".env"))
+
+	connector, err := milvus.NewVectorDBConnector(&milvus.VectorDBConnectorConfig{
+		Address: os.Getenv("CLIENT_ADDRESS"),
+	})
+	require.NoError(t, err)
+
+	return connector
+}
+
+func prepareCollection(ctx context.Context, connector vectordb.IVectorDBConnector, collection string) error {
+	vectorDBConnector, ok := connector.(*milvus.VectorDBConnector)
+	if !ok {
+		return fmt.Errorf("connector is not a Milvus connector")
+	}
+
+	return vectorDBConnector.LoadCollection(ctx, collection)
 }

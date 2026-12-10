@@ -5,65 +5,6 @@ import (
 	"fmt"
 )
 
-var (
-	// main data
-	IDColumnName               string = "id"
-	DocumentIDColumnName       string = "document_id"
-	ChunkIDColumnName          string = "chunk_id"
-	ContentColumnName          string = "content"
-	SparseEmbeddingsColumnName string = "sparse_embeddings"
-	DenseEmbeddingsColumnName  string = "dense_embeddings"
-	MetadataColumnName         string = "metadata"
-)
-
-type SparseEmbeddingName string
-
-var (
-	SparseEmbedding1Name SparseEmbeddingName = "sparse_1"
-	SparseEmbedding2Name SparseEmbeddingName = "sparse_2"
-)
-
-var RegisteredSparseEmbedding = map[SparseEmbeddingName]struct{}{
-	SparseEmbedding1Name: {},
-	SparseEmbedding2Name: {},
-}
-
-type DenseEmbeddingName string
-
-var (
-	DenseEmbedding1Name DenseEmbeddingName = "dense_1"
-	DenseEmbedding2Name DenseEmbeddingName = "dense_2"
-)
-
-var RegisteredDenseEmbedding = map[DenseEmbeddingName]struct{}{
-	DenseEmbedding1Name: {},
-	DenseEmbedding2Name: {},
-}
-
-type SparseEmbedding struct {
-	Indices []uint32  `json:"indices"`
-	Values  []float32 `json:"values"`
-	Length  uint32    `json:"length"`
-}
-
-func (d *SparseEmbedding) Validate() error {
-	if len(d.Indices) == 0 {
-		return errors.New("value of indices cannot be empty")
-	}
-
-	if len(d.Values) == 0 {
-		return errors.New("value of sparse embedding cannot be empty")
-	}
-
-	if len(d.Indices) != len(d.Values) {
-		return fmt.Errorf("length of indices and values differ, indices length: %d value length: %d",
-			len(d.Indices),
-			len(d.Values))
-	}
-
-	return nil
-}
-
 type Data struct {
 	ID               string                                  `json:"id"`
 	DocumentID       string                                  `json:"document_id"`
@@ -186,53 +127,62 @@ func (d *Data) ValidateMetadata() error {
 	return nil
 }
 
-type SearchResult struct {
-	Data  Data
-	Score float32
+type SparseEmbedding struct {
+	Indices []uint32  `json:"indices"`
+	Values  []float32 `json:"values"`
+	Length  uint32    `json:"length"`
 }
 
-type SearchRequest struct {
-	Embedding []float32
-	TopK      int
-	Filter    *Filter
+func (d *SparseEmbedding) Validate() error {
+	if len(d.Indices) == 0 {
+		return errors.New("value of indices cannot be empty")
+	}
+
+	if len(d.Values) == 0 {
+		return errors.New("value of sparse embedding cannot be empty")
+	}
+
+	if len(d.Indices) != len(d.Values) {
+		return fmt.Errorf("length of indices and values differ, indices length: %d value length: %d",
+			len(d.Indices),
+			len(d.Values))
+	}
+
+	return nil
 }
 
-type Filter struct {
-	Must    []Condition `json:"must,omitempty"`
-	Should  []Condition `json:"should,omitempty"`
-	MustNot []Condition `json:"must_not,omitempty"`
-}
+// type SearchResult struct {
+// 	Data  Data
+// 	Score float32
+// }
 
-type Condition struct {
-	Field    string   `json:"field"`
-	Operator Operator `json:"operator"`
-	Value    any      `json:"value"`
-}
+// type SearchRequest struct {
+// 	Embedding []float32
+// 	TopK      int
+// 	Filter    *Filter
+// }
 
-type Operator string
+// type Filter struct {
+// 	Must    []Condition `json:"must,omitempty"`
+// 	Should  []Condition `json:"should,omitempty"`
+// 	MustNot []Condition `json:"must_not,omitempty"`
+// }
 
-const (
-	OpEqual        Operator = "eq"
-	OpNotEqual     Operator = "neq"
-	OpIn           Operator = "in"
-	OpNotIn        Operator = "not_in"
-	OpGreaterThan  Operator = "gt"
-	OpGreaterEqual Operator = "gte"
-	OpLessThan     Operator = "lt"
-	OpLessEqual    Operator = "lte"
-)
+// type Condition struct {
+// 	Field    string   `json:"field"`
+// 	Operator Operator `json:"operator"`
+// 	Value    any      `json:"value"`
+// }
 
-var (
-	DataTypeVarchar    = "varchar"
-	DataTypeText       = "text"
-	DataTypeUUID       = "uuid"
-	DataTypeInteger    = "integer"
-	DataTypeBigInteger = "bigint"
-	DataTypeFloat      = "float"
-	DataTypeDouble     = "double"
-	DataTypeBoolean    = "bool"
-	DataTypeJSON       = "json"
-	DataTypeTimestamp  = "timestamp"
-	DataTypeTimestampz = "timestampz"
-	DataTypeVector     = "vector"
-)
+// type Operator string
+
+// const (
+// 	OpEqual        Operator = "eq"
+// 	OpNotEqual     Operator = "neq"
+// 	OpIn           Operator = "in"
+// 	OpNotIn        Operator = "not_in"
+// 	OpGreaterThan  Operator = "gt"
+// 	OpGreaterEqual Operator = "gte"
+// 	OpLessThan     Operator = "lt"
+// 	OpLessEqual    Operator = "lte"
+// )

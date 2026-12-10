@@ -5,6 +5,12 @@ import (
 	"aiml-infrastructure/internal/base/vectordb/backend/redisvector/redisvectorhash"
 	"aiml-infrastructure/internal/base/vectordb/testsuite"
 	"fmt"
+	"os"
+	"strconv"
+	"testing"
+
+	"github.com/joho/godotenv"
+	"github.com/stretchr/testify/require"
 )
 
 func createTestCollectionConfig(collection string) redisvectorhash.CollectionConfig {
@@ -28,7 +34,7 @@ func createTestCollectionConfig(collection string) redisvectorhash.CollectionCon
 					vectordb.DenseEmbeddingsColumnName,
 					vectordb.DenseEmbedding1Name),
 				DataType:   redisvectorhash.VECTOR_FLOAT32,
-				Dimension:  testsuite.TEST_VECTOR_DIMENSION,
+				Dimension:  testsuite.TEST_DENSE_VECTOR_DIMENSION,
 				Distance:   redisvectorhash.COSINE,
 				Index:      redisvectorhash.HNSW,
 				InitialCap: 1000,
@@ -43,7 +49,7 @@ func createTestCollectionConfig(collection string) redisvectorhash.CollectionCon
 					vectordb.DenseEmbeddingsColumnName,
 					vectordb.DenseEmbedding2Name),
 				DataType:   redisvectorhash.VECTOR_FLOAT32,
-				Dimension:  testsuite.TEST_VECTOR_DIMENSION,
+				Dimension:  testsuite.TEST_DENSE_VECTOR_DIMENSION,
 				Distance:   redisvectorhash.COSINE,
 				Index:      redisvectorhash.HNSW,
 				InitialCap: 1000,
@@ -117,4 +123,27 @@ func createTestCollectionConfig(collection string) redisvectorhash.CollectionCon
 		},
 	}
 	return collectionConfig
+}
+
+func getEnvInteger(t *testing.T, key string) int {
+	value, err := strconv.Atoi(os.Getenv(key))
+	require.NoError(t, err, key)
+	return value
+}
+
+func connectVectorDB(t *testing.T) vectordb.IVectorDBConnector {
+	require.NoError(t, godotenv.Load(".env"))
+
+	config := redisvectorhash.VectorDBConnectorConfig{
+		Address:  os.Getenv("CLIENT_ADDRESS"),
+		Username: os.Getenv("CLIENT_USERNAME"),
+		Password: os.Getenv("CLIENT_PASSWORD"),
+		Db:       getEnvInteger(t, "CLIENT_DB"),
+	}
+	require.NoError(t, config.Validate())
+
+	connector, err := redisvectorhash.NewVectorDBConnector(&config)
+	require.NoError(t, err)
+
+	return connector
 }

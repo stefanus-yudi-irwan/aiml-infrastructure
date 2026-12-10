@@ -5,6 +5,11 @@ import (
 	"aiml-infrastructure/internal/base/vectordb/backend/weaviate"
 	"aiml-infrastructure/internal/base/vectordb/testsuite"
 	"fmt"
+	"os"
+	"testing"
+
+	"github.com/joho/godotenv"
+	"github.com/stretchr/testify/require"
 )
 
 func createTestCollectionConfig(collection string) weaviate.CollectionConfig {
@@ -14,7 +19,7 @@ func createTestCollectionConfig(collection string) weaviate.CollectionConfig {
 		DenseEmbeddingFields: []*weaviate.DenseEmbeddingFieldConfig{
 			{
 				Name:      vectordb.DenseEmbedding1Name,
-				Dimension: testsuite.TEST_VECTOR_DIMENSION,
+				Dimension: testsuite.TEST_DENSE_VECTOR_DIMENSION,
 				Distance:  weaviate.COSINE,
 				Index:     weaviate.HNSW,
 				HNSW: &weaviate.HNSWConfig{
@@ -25,7 +30,7 @@ func createTestCollectionConfig(collection string) weaviate.CollectionConfig {
 			},
 			{
 				Name:      vectordb.DenseEmbedding2Name,
-				Dimension: testsuite.TEST_VECTOR_DIMENSION,
+				Dimension: testsuite.TEST_DENSE_VECTOR_DIMENSION,
 				Distance:  weaviate.COSINE,
 				Index:     weaviate.HNSW,
 				HNSW: &weaviate.HNSWConfig{
@@ -88,4 +93,16 @@ func createTestCollectionConfig(collection string) weaviate.CollectionConfig {
 			},
 		},
 	}
+}
+
+func connectVectorDB(t *testing.T) vectordb.IVectorDBConnector {
+	require.NoError(t, godotenv.Load(".env"))
+
+	connector, err := weaviate.NewVectorDBConnector(&weaviate.VectorDBConnectorConfig{
+		Host:   os.Getenv("HOST"),
+		Scheme: os.Getenv("SCHEME"),
+	})
+
+	require.NoError(t, err)
+	return connector
 }
