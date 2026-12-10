@@ -3,9 +3,7 @@ package milvus
 import (
 	"aiml-infrastructure/internal/base/vectordb"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"math"
 
 	"github.com/milvus-io/milvus/client/v2/column"
 	"github.com/milvus-io/milvus/client/v2/entity"
@@ -255,19 +253,6 @@ func buildUpsertOption(collection string, arrayData []vectordb.Data) (milvusclie
 			vectors,
 		)
 
-		// denseColumn, err := column.NewNullableColumnFloatVector(
-		// 	string(name),
-		// 	dimension,
-		// 	vectors,
-		// 	validData,
-		// )
-		// if err != nil {
-		// 	return nil, fmt.Errorf(
-		// 		"failed to create dense column %q: %w",
-		// 		name, err,
-		// 	)
-		// }
-
 		optionalColumns = append(optionalColumns, denseColumn)
 	}
 
@@ -310,18 +295,6 @@ func buildUpsertOption(collection string, arrayData []vectordb.Data) (milvusclie
 			vectors,
 		)
 
-		// sparseColumn, err := column.NewNullableColumnSparseFloatVector(
-		// 	string(name),
-		// 	vectors,
-		// 	validData,
-		// )
-		// if err != nil {
-		// 	return nil, fmt.Errorf(
-		// 		"failed to create sparse column %q: %w",
-		// 		name, err,
-		// 	)
-		// }
-
 		optionalColumns = append(optionalColumns, sparseColumn)
 	}
 
@@ -362,18 +335,6 @@ func buildUpsertOption(collection string, arrayData []vectordb.Data) (milvusclie
 			metadataValues,
 		)
 
-		// metadataColumn, err := column.NewNullableColumnJSONBytes(
-		// 	string(vectordb.MetadataColumnName),
-		// 	metadataValues,
-		// 	validData,
-		// )
-		// if err != nil {
-		// 	return nil, fmt.Errorf(
-		// 		"failed to create metadata column: %w",
-		// 		err,
-		// 	)
-		// }
-
 		optionalColumns = append(optionalColumns, metadataColumn)
 	}
 
@@ -389,59 +350,58 @@ func buildUpsertOption(collection string, arrayData []vectordb.Data) (milvusclie
 	return option, nil
 }
 
-func CosineSimilarity(a, b []float32) (float32, error) {
-	if len(a) != len(b) {
-		return 0, errors.New("vectors must have the same dimension")
+func toMilvusDataType(dataType DataFieldType) (entity.FieldType, error) {
+	switch dataType {
+	case DataFieldBool:
+		return entity.FieldTypeBool, nil
+	case DataFieldInt8:
+		return entity.FieldTypeInt8, nil
+	case DataFieldInt16:
+		return entity.FieldTypeInt16, nil
+	case DataFieldInt32:
+		return entity.FieldTypeInt32, nil
+	case DataFieldInt64:
+		return entity.FieldTypeInt64, nil
+	case DataFieldFloat:
+		return entity.FieldTypeFloat, nil
+	case DataFieldDouble:
+		return entity.FieldTypeDouble, nil
+	case DataFieldString:
+		return entity.FieldTypeString, nil
+	case DataFieldVarChar:
+		return entity.FieldTypeVarChar, nil
+	case DataFieldArray:
+		return entity.FieldTypeArray, nil
+	case DataFieldJSON:
+		return entity.FieldTypeJSON, nil
+	case DataFieldGeometry:
+		return entity.FieldTypeGeometry, nil
+	case DataFieldTimestamptz:
+		return entity.FieldTypeTimestamptz, nil
+	case DataFieldBinaryVector:
+		return entity.FieldTypeBinaryVector, nil
+	case DataFieldFloatVector:
+		return entity.FieldTypeFloatVector, nil
+	case DataFieldFloat16Vector:
+		return entity.FieldTypeFloat16Vector, nil
+	case DataFieldBFloat16Vector:
+		return entity.FieldTypeBFloat16Vector, nil
+	case DataFieldSparseFloatVector:
+		return entity.FieldTypeSparseVector, nil
+	case DataFieldInt8Vector:
+		return entity.FieldTypeInt8Vector, nil
+	default:
+		return entity.FieldTypeNone, fmt.Errorf(
+			"unsupported Milvus data type: %q", dataType,
+		)
 	}
-
-	if len(a) == 0 {
-		return 0, errors.New("vectors must not be empty")
-	}
-
-	var dotProduct float32
-	var normA float32
-	var normB float32
-
-	for i := range a {
-		dotProduct += a[i] * b[i]
-		normA += a[i] * a[i]
-		normB += b[i] * b[i]
-	}
-
-	if normA == 0 || normB == 0 {
-		return 0, errors.New("cosine similarity is undefined for zero vectors")
-	}
-
-	return dotProduct / (float32(math.Sqrt(float64(normA))) * float32(math.Sqrt(float64(normB)))), nil
 }
 
-func normalizeMetadata(metadata map[string]interface{}) {
-	for key, value := range metadata {
-		items, ok := value.([]interface{})
-		if !ok {
-			continue
-		}
-
-		if values, ok := toTypedSlice[string](items); ok {
-			metadata[key] = values
-		} else if values, ok := toTypedSlice[bool](items); ok {
-			metadata[key] = values
-		} else if values, ok := toTypedSlice[float64](items); ok {
-			metadata[key] = values
-		}
-	}
-}
-
-func toTypedSlice[T any](items []interface{}) ([]T, bool) {
-	result := make([]T, len(items))
-
-	for index, item := range items {
-		value, ok := item.(T)
-		if !ok {
-			return nil, false
-		}
-		result[index] = value
+func collectionConfigAssertion(config vectordb.ICollectionConfig) (*CollectionConfig, error) {
+	collectionConfig, ok := config.(*CollectionConfig)
+	if !ok || collectionConfig == nil {
+		return nil, fmt.Errorf("expected *%T, got %T", &CollectionConfig{}, config)
 	}
 
-	return result, true
+	return collectionConfig, nil
 }

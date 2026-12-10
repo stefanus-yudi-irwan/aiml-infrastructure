@@ -17,7 +17,19 @@ var (
 func createTestCollectionConfig(collection string) redisvectorjson.CollectionConfig {
 	collectionConfig := redisvectorjson.CollectionConfig{
 		Name: collection,
-		EmbeddingFields: []*redisvectorjson.EmbeddingFieldConfig{
+		SparseEmbeddingFields: []*redisvectorjson.SparseEmbeddingFieldConfig{
+			{
+				Name: fmt.Sprintf("%s.%s",
+					vectordb.SparseEmbeddingsColumnName,
+					vectordb.SparseEmbedding1Name),
+			},
+			{
+				Name: fmt.Sprintf("%s.%s",
+					vectordb.SparseEmbeddingsColumnName,
+					vectordb.SparseEmbedding2Name),
+			},
+		},
+		DenseEmbeddingFields: []*redisvectorjson.DenseEmbeddingFieldConfig{
 			{
 				Name: fmt.Sprintf("%s.%s",
 					vectordb.DenseEmbeddingsColumnName,
@@ -72,22 +84,6 @@ func createTestCollectionConfig(collection string) redisvectorjson.CollectionCon
 				Type: redisvectorjson.FieldTypeText,
 				TextField: &redisvectorjson.TextFieldConfig{
 					Name: vectordb.ContentColumnName,
-				},
-			},
-			{
-				Type: redisvectorjson.FieldTypeText,
-				TextField: &redisvectorjson.TextFieldConfig{
-					Name: fmt.Sprintf("%s.%s",
-						vectordb.SparseEmbeddingsColumnName,
-						vectordb.SparseEmbedding1Name),
-				},
-			},
-			{
-				Type: redisvectorjson.FieldTypeText,
-				TextField: &redisvectorjson.TextFieldConfig{
-					Name: fmt.Sprintf("%s.%s",
-						vectordb.SparseEmbeddingsColumnName,
-						vectordb.SparseEmbedding2Name),
 				},
 			},
 			{

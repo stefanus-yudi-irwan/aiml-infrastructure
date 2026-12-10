@@ -4,8 +4,6 @@ import (
 	"aiml-infrastructure/internal/base/vectordb"
 	"errors"
 	"fmt"
-
-	"github.com/qdrant/go-client/qdrant"
 )
 
 type VectorDBConnectorConfig struct {
@@ -76,6 +74,30 @@ func (v *CollectionConfig) Validate() error {
 	return nil
 }
 
+type DataFieldConfig struct {
+	Name string
+	Type DataFieldType
+}
+
+func (v *DataFieldConfig) Validate() error {
+	if v.Name == "" {
+		return errors.New("data field name cannot be empty")
+	}
+	return nil
+}
+
+type SparseEmbeddingFieldConfig struct {
+	Name vectordb.SparseEmbeddingName
+}
+
+func (v *SparseEmbeddingFieldConfig) Validate() error {
+	if v.Name == "" {
+		return errors.New("field name cannot be empty")
+	}
+
+	return nil
+}
+
 type DenseEmbeddingFieldConfig struct {
 	Name      vectordb.DenseEmbeddingName
 	Dimension int
@@ -110,114 +132,6 @@ func (v *DenseEmbeddingFieldConfig) Validate() error {
 
 	return nil
 }
-
-type SparseEmbeddingFieldConfig struct {
-	Name vectordb.SparseEmbeddingName
-}
-
-func (v *SparseEmbeddingFieldConfig) Validate() error {
-	if v.Name == "" {
-		return errors.New("field name cannot be empty")
-	}
-
-	return nil
-}
-
-type IndexType string
-
-var (
-	HNSW IndexType = "hnsw"
-)
-
-type DistanceType string
-
-var (
-	COSINE    DistanceType = "cosine"
-	L2        DistanceType = "euclidean"
-	IP        DistanceType = "inner_product"
-	MANHATTAN DistanceType = "manhattan"
-)
-
-func toQdrantDistance(distanceType DistanceType) qdrant.Distance {
-	switch distanceType {
-	case COSINE:
-		return qdrant.Distance_Cosine
-	case L2:
-		return qdrant.Distance_Euclid
-	case IP:
-		return qdrant.Distance_Dot
-	case MANHATTAN:
-		return qdrant.Distance_Manhattan
-	default:
-		return qdrant.Distance_UnknownDistance
-	}
-}
-
-type DataFieldConfig struct {
-	Name string
-	Type DataFieldType
-}
-
-func (v *DataFieldConfig) Validate() error {
-	if v.Name == "" {
-		return errors.New("data field name cannot be empty")
-	}
-	return nil
-}
-
-type DataFieldType string
-
-var (
-	DataFieldKeyword DataFieldType = "keyword"
-	DataFieldInteger DataFieldType = "integer"
-	DataFieldFloat   DataFieldType = "float"
-	DataFieldBool    DataFieldType = "bool"
-	DataFieldText    DataFieldType = "text"
-	DataFieldUUID    DataFieldType = "uuid"
-)
-
-func toQdrantFieldType(fieldType DataFieldType) (*qdrant.FieldType, error) {
-	switch fieldType {
-	case DataFieldKeyword:
-		return qdrant.FieldType_FieldTypeKeyword.Enum(), nil
-	case DataFieldInteger:
-		return qdrant.FieldType_FieldTypeInteger.Enum(), nil
-	case DataFieldFloat:
-		return qdrant.FieldType_FieldTypeFloat.Enum(), nil
-	case DataFieldBool:
-		return qdrant.FieldType_FieldTypeBool.Enum(), nil
-	case DataFieldText:
-		return qdrant.FieldType_FieldTypeText.Enum(), nil
-	case DataFieldUUID:
-		return qdrant.FieldType_FieldTypeUuid.Enum(), nil
-	default:
-		return nil, errors.New("unsuported data type")
-	}
-}
-
-// HNSW graph connectivity
-const (
-	HNSW_M_SMALL  = 16
-	HNSW_M_MEDIUM = 24
-	HNSW_M_LARGE  = 32
-	HNSW_M_JUMBO  = 40
-)
-
-// HNSW index construction
-const (
-	HNSW_EF_CONSTRUCTION_SMALL  = 100
-	HNSW_EF_CONSTRUCTION_MEDIUM = 200
-	HNSW_EF_CONSTRUCTION_LARGE  = 300
-	HNSW_EF_CONSTRUCTION_JUMBO  = 400
-)
-
-// HNSW qdrant full scan threshold
-const (
-	HNSW_FULL_SCAN_THRESHOLD_SMALL  = 1000
-	HNSW_FULL_SCAN_THRESHOLD_MEDIUM = 10000
-	HNSW_FULL_SCAN_THRESHOLD_LARGE  = 100000
-	HNSW_FULL_SCAN_THRESHOLD_JUMBO  = 1000000
-)
 
 type HNSWConfig struct {
 	M                 int

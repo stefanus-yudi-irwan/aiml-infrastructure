@@ -4,14 +4,13 @@ import (
 	"aiml-infrastructure/internal/base/vectordb"
 	"errors"
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
 )
 
-func createCollectionQuery(collectionConfig CollectionConfig) (string, error) {
+func createCollectionQuery(collectionConfig CollectionConfig) (string, string, error) {
 
 	collectionName := strings.Split(collectionConfig.Name, ".")
 
@@ -27,7 +26,7 @@ func createCollectionQuery(collectionConfig CollectionConfig) (string, error) {
 	for _, field := range collectionConfig.DataFields {
 		columnType, err := toPostgresDataType(field)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 
 		column := fmt.Sprintf(
@@ -69,7 +68,7 @@ func createCollectionQuery(collectionConfig CollectionConfig) (string, error) {
 	for _, field := range collectionConfig.DenseEmbeddingFields {
 		operatorClass, err := toPgvectorDenseDistance(field.Distance)
 		if err != nil {
-			return "", fmt.Errorf("embedding field %q: %w",
+			return "", "", fmt.Errorf("embedding field %q: %w",
 				field.Name, err)
 		}
 
@@ -95,7 +94,7 @@ func createCollectionQuery(collectionConfig CollectionConfig) (string, error) {
 
 		case IVFFLAT:
 			if field.Distance == MANHATTAN {
-				return "", fmt.Errorf(
+				return "", "", fmt.Errorf(
 					"ivfflat does not support distance %q",
 					field.Distance,
 				)
@@ -117,7 +116,7 @@ func createCollectionQuery(collectionConfig CollectionConfig) (string, error) {
 			)
 
 		default:
-			return "", fmt.Errorf(
+			return "", "", fmt.Errorf(
 				"unsupported pgvector index type: %s",
 				field.Index,
 			)
@@ -128,7 +127,7 @@ func createCollectionQuery(collectionConfig CollectionConfig) (string, error) {
 	for _, field := range collectionConfig.SparseEmbeddingFields {
 		operatorClass, err := toPgvectorSparseDistance(field.Distance)
 		if err != nil {
-			return "", fmt.Errorf("sparse embedding field %q:%q", field.Name, err)
+			return "", "", fmt.Errorf("sparse embedding field %q:%q", field.Name, err)
 		}
 
 		columnName := pgx.Identifier{fmt.Sprintf("%s_%s", vectordb.SparseEmbeddingsColumnName, field.Name)}.Sanitize()
@@ -150,7 +149,7 @@ func createCollectionQuery(collectionConfig CollectionConfig) (string, error) {
 		)
 	}
 
-	return query.String(), nil
+	return schemaName, query.String(), nil
 }
 
 func toPostgresDataType(field *DataFieldConfig) (string, error) {
@@ -226,47 +225,6 @@ func toPgvectorSparseDistance(distance DistanceType) (string, error) {
 			distance,
 		)
 	}
-}
-
-func NormalizeVector(vector []float32) []float32 {
-	var normValue float32
-	for _, value := range vector {
-		normValue += value * value
-	}
-	normValue = float32(math.Sqrt(float64(normValue)))
-
-	normVector := make([]float32, len(vector))
-	for index, value := range vector {
-		normVector[index] = value / normValue
-	}
-
-	return normVector
-}
-
-func CosineSimilarity(a, b []float32) (float32, error) {
-	if len(a) != len(b) {
-		return 0, errors.New("vectors must have the same dimension")
-	}
-
-	if len(a) == 0 {
-		return 0, errors.New("vectors must not be empty")
-	}
-
-	var dotProduct float32
-	var normA float32
-	var normB float32
-
-	for i := range a {
-		dotProduct += a[i] * b[i]
-		normA += a[i] * a[i]
-		normB += b[i] * b[i]
-	}
-
-	if normA == 0 || normB == 0 {
-		return 0, errors.New("cosine similarity is undefined for zero vectors")
-	}
-
-	return dotProduct / (float32(math.Sqrt(float64(normA))) * float32(math.Sqrt(float64(normB)))), nil
 }
 
 func convertToPgvectorSparse(embedding vectordb.SparseEmbedding) (string, error) {
@@ -346,33 +304,11 @@ func convertFromPgvectorSparse(sparseVec string) (vectordb.SparseEmbedding, erro
 	}, nil
 }
 
-func normalizeMetadata(metadata map[string]interface{}) {
-	for key, value := range metadata {
-		items, ok := value.([]interface{})
-		if !ok {
-			continue
-		}
-
-		if values, ok := toTypedSlice[string](items); ok {
-			metadata[key] = values
-		} else if values, ok := toTypedSlice[bool](items); ok {
-			metadata[key] = values
-		} else if values, ok := toTypedSlice[float64](items); ok {
-			metadata[key] = values
-		}
-	}
-}
-
-func toTypedSlice[T any](items []interface{}) ([]T, bool) {
-	result := make([]T, len(items))
-
-	for index, item := range items {
-		value, ok := item.(T)
-		if !ok {
-			return nil, false
-		}
-		result[index] = value
+func collectionConfigAssertion(config vectordb.ICollectionConfig) (*CollectionConfig, error) {
+	collectionConfig, ok := config.(*CollectionConfig)
+	if !ok || collectionConfig == nil {
+		return nil, fmt.Errorf("expected *%T, got %T", &CollectionConfig{}, config)
 	}
 
-	return result, true
+	return collectionConfig, nil
 }

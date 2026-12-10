@@ -15,7 +15,7 @@ type VectorDBConnector struct {
 	client *redis.Client
 }
 
-func NewVectorDBConnector(config VectorDBConnectorConfig) (*VectorDBConnector, error) {
+func NewVectorDBConnector(config *VectorDBConnectorConfig) (*VectorDBConnector, error) {
 	client := redis.NewClient(&redis.Options{
 		Addr:     config.Address,
 		Username: config.Username,
@@ -39,14 +39,20 @@ func (v *VectorDBConnector) Ping(ctx context.Context) error {
 	return nil
 }
 
-func (v *VectorDBConnector) CreateCollection(ctx context.Context, collectionConfig CollectionConfig) error {
-	creationQuery := collectionConfig.CreateCollectionQuery()
+func (v *VectorDBConnector) CreateCollection(ctx context.Context, collectionConfig vectordb.ICollectionConfig) error {
+	config, err := collectionConfigAssertion(collectionConfig)
+	if err != nil {
+		return v.error(err,
+			"CreateCollection-001")
+	}
 
-	_, err := v.client.Do(ctx, creationQuery...).Result()
+	creationQuery := config.CreateCollectionQuery()
+
+	_, err = v.client.Do(ctx, creationQuery...).Result()
 	if err != nil {
 		return v.error(err,
 			"CreateCollection-001",
-			fmt.Sprintf("fail to create collection: %v", collectionConfig.Name))
+			fmt.Sprintf("fail to create collection: %v", config.Name))
 	}
 
 	return nil
@@ -305,7 +311,8 @@ func (v *VectorDBConnector) GetByID(ctx context.Context, collection string, id s
 				"GetByID-005",
 				fmt.Sprintf("fail to unmarshall hash metadata: %v", id))
 		}
-		normalizeMetadata(metadataMap)
+
+		vectordb.NormalizeMetadata(metadataMap)
 	}
 
 	data := vectordb.Data{
@@ -351,16 +358,6 @@ func (v *VectorDBConnector) CountVector(ctx context.Context, collection string) 
 	return int(count), nil
 }
 
-func (v *VectorDBConnector) Close() error {
-	err := v.client.Close()
-	if err != nil {
-		return v.error(err,
-			"Close-001",
-			"failed to close vector db client")
-	}
-	return nil
-}
-
 func (v *VectorDBConnector) IsKeyExists(ctx context.Context, collection string, dataID string) (bool, error) {
 	dataKey, err := createDataKey(collection, dataID)
 	if err != nil {
@@ -379,4 +376,14 @@ func (v *VectorDBConnector) IsKeyExists(ctx context.Context, collection string, 
 	}
 
 	return exists > 0, nil
+}
+
+func (v *VectorDBConnector) Close() error {
+	err := v.client.Close()
+	if err != nil {
+		return v.error(err,
+			"Close-001",
+			"failed to close vector db client")
+	}
+	return nil
 }

@@ -19,7 +19,7 @@ type VectorDBConnector struct {
 	client *weaviate.Client
 }
 
-func NewVectorDBConnector(config VectorDBConnectorConfig) (*VectorDBConnector, error) {
+func NewVectorDBConnector(config *VectorDBConnectorConfig) (*VectorDBConnector, error) {
 	client, err := weaviate.NewClient(weaviate.Config{
 		Host:   config.Host,
 		Scheme: config.Scheme,
@@ -53,10 +53,17 @@ func (v *VectorDBConnector) Ping(ctx context.Context) error {
 	return nil
 }
 
-func (v *VectorDBConnector) CreateCollection(ctx context.Context, collectionConfig CollectionConfig) error {
+func (v *VectorDBConnector) CreateCollection(ctx context.Context, collectionConfig vectordb.ICollectionConfig) error {
+
+	config, err := collectionConfigAssertion(collectionConfig)
+	if err != nil {
+		return v.error(err,
+			"CreateCollection-001")
+	}
+
 	// create vector configuration
-	vectorConfig := make(map[string]models.VectorConfig, len(collectionConfig.DenseEmbeddingFields))
-	for _, embeddingField := range collectionConfig.DenseEmbeddingFields {
+	vectorConfig := make(map[string]models.VectorConfig, len(config.DenseEmbeddingFields))
+	for _, embeddingField := range config.DenseEmbeddingFields {
 
 		indexType, err := toWeaviateIndexType(embeddingField.Index)
 		if err != nil {
@@ -90,9 +97,9 @@ func (v *VectorDBConnector) CreateCollection(ctx context.Context, collectionConf
 
 	// create metadata configuration
 	metadataConfig := make([]*models.Property, 0,
-		len(collectionConfig.DataFields)+len(collectionConfig.SparseEmbeddingFields))
+		len(config.DataFields)+len(config.SparseEmbeddingFields))
 
-	for _, sparseField := range collectionConfig.SparseEmbeddingFields {
+	for _, sparseField := range config.SparseEmbeddingFields {
 		weaviateDataType, err := toWeaviateDataType(sparseField.DataType)
 		if err != nil {
 			v.error(err,
@@ -111,7 +118,7 @@ func (v *VectorDBConnector) CreateCollection(ctx context.Context, collectionConf
 		metadataConfig = append(metadataConfig, property)
 	}
 
-	for _, dataField := range collectionConfig.DataFields {
+	for _, dataField := range config.DataFields {
 		weaviateDataType, err := toWeaviateDataType(dataField.DataType)
 		if err != nil {
 			v.error(err,
@@ -151,16 +158,16 @@ func (v *VectorDBConnector) CreateCollection(ctx context.Context, collectionConf
 
 	// create weaviate model and properties
 	class := &models.Class{
-		Class:        collectionConfig.Name,
-		Description:  collectionConfig.Description,
+		Class:        config.Name,
+		Description:  config.Description,
 		VectorConfig: vectorConfig,
 		Properties:   metadataConfig,
 	}
 
 	// create collection
-	err := v.client.Schema().ClassCreator().WithClass(class).Do(ctx)
+	err = v.client.Schema().ClassCreator().WithClass(class).Do(ctx)
 	if err != nil {
-		return v.error(err, "CreateCollection-001", collectionConfig.Name)
+		return v.error(err, "CreateCollection-001", config.Name)
 	}
 
 	return nil
@@ -726,7 +733,9 @@ func (v *VectorDBConnector) GetByID(ctx context.Context, collection string, data
 						"GetByID-009",
 					)
 				}
-				normalizeMetadata(payload)
+
+				vectordb.NormalizeMetadata(payload)
+
 				data.Metadata = payload
 			}
 
@@ -825,11 +834,6 @@ func (v *VectorDBConnector) CountVector(ctx context.Context, collection string) 
 	return int(count), nil
 }
 
-func (v *VectorDBConnector) Close() error {
-	// weaviate client does not expose a close method
-	return nil
-}
-
 func (v *VectorDBConnector) IsKeyExists(ctx context.Context, collection string, dataID string) (bool, error) {
 	isExists, err := v.client.Data().Checker().
 		WithClassName(collection).
@@ -844,4 +848,9 @@ func (v *VectorDBConnector) IsKeyExists(ctx context.Context, collection string, 
 	}
 
 	return isExists, nil
+}
+
+func (v *VectorDBConnector) Close() error {
+	// weaviate client does not expose a close method
+	return nil
 }

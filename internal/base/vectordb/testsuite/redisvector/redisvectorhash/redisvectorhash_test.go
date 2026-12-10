@@ -1,6 +1,7 @@
 package redisvector
 
 import (
+	"aiml-infrastructure/internal/base/vectordb"
 	"aiml-infrastructure/internal/base/vectordb/backend/redisvector/redisvectorhash"
 	"os"
 	"strconv"
@@ -38,7 +39,7 @@ func (v *VectorDBTestSuite) SetupSuite() {
 	err = vectorDBConnectorConfig.Validate()
 	assert.NoError(v.T(), err)
 
-	v.VectorDBConnector, err = redisvectorhash.NewVectorDBConnector(vectorDBConnectorConfig)
+	v.VectorDBConnector, err = redisvectorhash.NewVectorDBConnector(&vectorDBConnectorConfig)
 	assert.NoError(v.T(), err)
 
 	v.TestCollection = createTestCollectionConfig("test_collection")
@@ -59,7 +60,7 @@ func TestSuiteVectorDBRedisVectorHash(t *testing.T) {
 func (v *VectorDBTestSuite) Test001ManageCollection() {
 
 	// create test collection inside vector db
-	err := v.VectorDBConnector.CreateCollection(v.T().Context(), v.TestCollection)
+	err := v.VectorDBConnector.CreateCollection(v.T().Context(), &v.TestCollection)
 	assert.NoError(v.T(), err)
 
 	// check if collection exists in vector db
@@ -80,7 +81,7 @@ func (v *VectorDBTestSuite) Test001ManageCollection() {
 func (v *VectorDBTestSuite) Test002ManageSingleData() {
 
 	// create test collection inside vector db
-	err := v.VectorDBConnector.CreateCollection(v.T().Context(), v.TestCollection)
+	err := v.VectorDBConnector.CreateCollection(v.T().Context(), &v.TestCollection)
 	assert.NoError(v.T(), err)
 
 	// create mock test data
@@ -109,7 +110,7 @@ func (v *VectorDBTestSuite) Test002ManageSingleData() {
 	assert.Equal(v.T(), dataInsert.SparseEmbeddings, dataGet.SparseEmbeddings)
 
 	for key, vector := range dataInsert.DenseEmbeddings {
-		cosineSimilarityScore, err := redisvectorhash.CosineSimilarity(
+		cosineSimilarityScore, err := vectordb.CosineSimilarity(
 			vector,
 			dataGet.DenseEmbeddings[key])
 		assert.NoError(v.T(), err)
@@ -135,7 +136,7 @@ func (v *VectorDBTestSuite) Test002ManageSingleData() {
 func (v *VectorDBTestSuite) Test003ManageBatchdata() {
 
 	// create test collection inside vector db
-	err := v.VectorDBConnector.CreateCollection(v.T().Context(), v.TestCollection)
+	err := v.VectorDBConnector.CreateCollection(v.T().Context(), &v.TestCollection)
 	assert.NoError(v.T(), err)
 
 	// create bulk mock test data
@@ -170,7 +171,7 @@ func (v *VectorDBTestSuite) Test003ManageBatchdata() {
 		assert.Equal(v.T(), data.SparseEmbeddings, dataGet.SparseEmbeddings)
 
 		for key, vector := range data.DenseEmbeddings {
-			cosineSimilarityScore, err := redisvectorhash.CosineSimilarity(
+			cosineSimilarityScore, err := vectordb.CosineSimilarity(
 				vector,
 				dataGet.DenseEmbeddings[key])
 			assert.NoError(v.T(), err)
@@ -207,7 +208,7 @@ func (v *VectorDBTestSuite) Test003ManageBatchdata() {
 func (v *VectorDBTestSuite) Test004ManageSinglePartialData() {
 
 	// create test collection inside vector db
-	err := v.VectorDBConnector.CreateCollection(v.T().Context(), v.TestCollection)
+	err := v.VectorDBConnector.CreateCollection(v.T().Context(), &v.TestCollection)
 	assert.NoError(v.T(), err)
 
 	dataKey := uuid.New().String()
@@ -242,7 +243,7 @@ func (v *VectorDBTestSuite) Test004ManageSinglePartialData() {
 	assert.Equal(v.T(), dataSparse.SparseEmbeddings, dataGet.SparseEmbeddings)
 
 	for key, vector := range dataDense.DenseEmbeddings {
-		cosineSimilarityScore, err := redisvectorhash.CosineSimilarity(
+		cosineSimilarityScore, err := vectordb.CosineSimilarity(
 			vector,
 			dataGet.DenseEmbeddings[key])
 		assert.NoError(v.T(), err)
@@ -267,7 +268,7 @@ func (v *VectorDBTestSuite) Test004ManageSinglePartialData() {
 func (v *VectorDBTestSuite) Test005ManageBatchPartialData() {
 
 	// create test collection inside vector db
-	err := v.VectorDBConnector.CreateCollection(v.T().Context(), v.TestCollection)
+	err := v.VectorDBConnector.CreateCollection(v.T().Context(), &v.TestCollection)
 	assert.NoError(v.T(), err)
 
 	// create bulk mock test data
@@ -308,7 +309,7 @@ func (v *VectorDBTestSuite) Test005ManageBatchPartialData() {
 		assert.Equal(v.T(), dataSparse[index].SparseEmbeddings, dataGet.SparseEmbeddings)
 
 		for key, vector := range dataDense[index].DenseEmbeddings {
-			cosineSimilarityScore, err := redisvectorhash.CosineSimilarity(
+			cosineSimilarityScore, err := vectordb.CosineSimilarity(
 				vector,
 				dataGet.DenseEmbeddings[key])
 			assert.NoError(v.T(), err)

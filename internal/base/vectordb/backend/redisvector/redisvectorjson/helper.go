@@ -1,12 +1,12 @@
 package redisvectorjson
 
 import (
+	"aiml-infrastructure/internal/base/vectordb"
 	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"math"
 
 	"github.com/go-redis/redis/v8"
 )
@@ -67,59 +67,11 @@ func queueDelete(ctx context.Context, pipe redis.Pipeliner, collection string, i
 	return nil
 }
 
-func normalizeMetadata(metadata map[string]interface{}) {
-	for key, value := range metadata {
-		items, ok := value.([]interface{})
-		if !ok {
-			continue
-		}
-
-		if values, ok := toTypedSlice[string](items); ok {
-			metadata[key] = values
-		} else if values, ok := toTypedSlice[bool](items); ok {
-			metadata[key] = values
-		} else if values, ok := toTypedSlice[float64](items); ok {
-			metadata[key] = values
-		}
-	}
-}
-
-func toTypedSlice[T any](items []interface{}) ([]T, bool) {
-	result := make([]T, len(items))
-
-	for index, item := range items {
-		value, ok := item.(T)
-		if !ok {
-			return nil, false
-		}
-		result[index] = value
+func collectionConfigAssertion(config vectordb.ICollectionConfig) (*CollectionConfig, error) {
+	collectionConfig, ok := config.(*CollectionConfig)
+	if !ok || collectionConfig == nil {
+		return nil, fmt.Errorf("expected *%T, got %T", &CollectionConfig{}, config)
 	}
 
-	return result, true
-}
-
-func CosineSimilarity(a, b []float32) (float32, error) {
-	if len(a) != len(b) {
-		return 0, errors.New("vectors must have the same dimension")
-	}
-
-	if len(a) == 0 {
-		return 0, errors.New("vectors must not be empty")
-	}
-
-	var dotProduct float32
-	var normA float32
-	var normB float32
-
-	for i := range a {
-		dotProduct += a[i] * b[i]
-		normA += a[i] * a[i]
-		normB += b[i] * b[i]
-	}
-
-	if normA == 0 || normB == 0 {
-		return 0, errors.New("cosine similarity is undefined for zero vectors")
-	}
-
-	return dotProduct / (float32(math.Sqrt(float64(normA))) * float32(math.Sqrt(float64(normB)))), nil
+	return collectionConfig, nil
 }

@@ -5,51 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 
 	"github.com/weaviate/weaviate/entities/models"
 )
-
-func NormalizeVector(vector []float32) []float32 {
-	var normValue float32
-	for _, value := range vector {
-		normValue += value * value
-	}
-	normValue = float32(math.Sqrt(float64(normValue)))
-
-	normVector := make([]float32, len(vector))
-	for index, value := range vector {
-		normVector[index] = value / normValue
-	}
-
-	return normVector
-}
-
-func CosineSimilarity(a, b []float32) (float32, error) {
-	if len(a) != len(b) {
-		return 0, errors.New("vectors must have the same dimension")
-	}
-
-	if len(a) == 0 {
-		return 0, errors.New("vectors must not be empty")
-	}
-
-	var dotProduct float32
-	var normA float32
-	var normB float32
-
-	for i := range a {
-		dotProduct += a[i] * b[i]
-		normA += a[i] * a[i]
-		normB += b[i] * b[i]
-	}
-
-	if normA == 0 || normB == 0 {
-		return 0, errors.New("cosine similarity is undefined for zero vectors")
-	}
-
-	return dotProduct / (float32(math.Sqrt(float64(normA))) * float32(math.Sqrt(float64(normB)))), nil
-}
 
 func createWeaviateProperties(data vectordb.Data) (map[string]interface{}, error) {
 	properties := map[string]interface{}{
@@ -86,33 +44,64 @@ func createWeaviateVectors(data vectordb.Data) models.Vectors {
 	return vectors
 }
 
-func normalizeMetadata(metadata map[string]interface{}) {
-	for key, value := range metadata {
-		items, ok := value.([]interface{})
-		if !ok {
-			continue
-		}
-
-		if values, ok := toTypedSlice[string](items); ok {
-			metadata[key] = values
-		} else if values, ok := toTypedSlice[bool](items); ok {
-			metadata[key] = values
-		} else if values, ok := toTypedSlice[float64](items); ok {
-			metadata[key] = values
-		}
+func toWeaviateIndexType(index IndexType) (string, error) {
+	switch index {
+	case HNSW:
+		return "hnsw", nil
+	case FLAT:
+		return "flat", nil
+	case DYNAMIC:
+		return "dynamic", nil
+	case HFRESH:
+		return "hfresh", nil
+	default:
+		return "", errors.New("index not supported")
 	}
 }
 
-func toTypedSlice[T any](items []interface{}) ([]T, bool) {
-	result := make([]T, len(items))
+func toWeaviateDistanceType(distance DistanceType) (string, error) {
+	switch distance {
+	case COSINE:
+		return "cosine", nil
+	case IP:
+		return "dot", nil
+	case L2:
+		return "l2-squared", nil
+	case HAMMING:
+		return "hamming", nil
+	case MANHATTAN:
+		return "manhattan", nil
+	default:
+		return "", errors.New("distance type not supported")
+	}
+}
 
-	for index, item := range items {
-		value, ok := item.(T)
-		if !ok {
-			return nil, false
-		}
-		result[index] = value
+func toWeaviateDataType(dataType DataFieldType) ([]string, error) {
+	switch dataType {
+	case DataFieldFloat:
+		return []string{"number"}, nil
+	case DataFieldFloatArray:
+		return []string{"number[]"}, nil
+	case DataFieldBool:
+		return []string{"boolean"}, nil
+	case DataFieldBoolArray:
+		return []string{"boolean[]"}, nil
+	case DataFieldText:
+		return []string{"text"}, nil
+	case DataFieldTextArray:
+		return []string{"text[]"}, nil
+	case DataFieldObject:
+		return []string{"object"}, nil
+	default:
+		return nil, errors.New("dataType not supported")
+	}
+}
+
+func collectionConfigAssertion(config vectordb.ICollectionConfig) (*CollectionConfig, error) {
+	collectionConfig, ok := config.(*CollectionConfig)
+	if !ok || collectionConfig == nil {
+		return nil, fmt.Errorf("expected *%T, got %T", &CollectionConfig{}, config)
 	}
 
-	return result, true
+	return collectionConfig, nil
 }

@@ -1,6 +1,7 @@
 package qdrant
 
 import (
+	"aiml-infrastructure/internal/base/vectordb"
 	"aiml-infrastructure/internal/base/vectordb/backend/qdrant"
 	"os"
 	"strconv"
@@ -30,7 +31,7 @@ func (v *VectorDBTestSuite) SetupSuite() {
 		APIKey: os.Getenv("API_KEY"),
 	}
 
-	v.VectorDBConnector, err = qdrant.NewVectorDBConnector(connectorConfig)
+	v.VectorDBConnector, err = qdrant.NewVectorDBConnector(&connectorConfig)
 	assert.NoError(v.T(), err)
 
 	v.TestCollection = createTestCollectionConfig("test_collection")
@@ -50,7 +51,7 @@ func TestSuiteVectorDBQdrant(t *testing.T) {
 
 func (v *VectorDBTestSuite) Test001ManageCollection() {
 	// create test collection inside vector db
-	err := v.VectorDBConnector.CreateCollection(v.T().Context(), v.TestCollection)
+	err := v.VectorDBConnector.CreateCollection(v.T().Context(), &v.TestCollection)
 	assert.NoError(v.T(), err)
 
 	// check if collection exists in vector db
@@ -71,7 +72,7 @@ func (v *VectorDBTestSuite) Test001ManageCollection() {
 func (v *VectorDBTestSuite) Test002ManageSingleData() {
 
 	// create test collection inside vector db
-	err := v.VectorDBConnector.CreateCollection(v.T().Context(), v.TestCollection)
+	err := v.VectorDBConnector.CreateCollection(v.T().Context(), &v.TestCollection)
 	assert.NoError(v.T(), err)
 
 	// create mock test data
@@ -103,8 +104,8 @@ func (v *VectorDBTestSuite) Test002ManageSingleData() {
 
 	// qdrant vector being autonormalized if using COSINE
 	for key, vector := range dataInsert.DenseEmbeddings {
-		cosineSimilarityScore, err := qdrant.CosineSimilarity(
-			qdrant.NormalizeVector(vector), dataGet.DenseEmbeddings[key])
+		cosineSimilarityScore, err := vectordb.CosineSimilarity(
+			vectordb.NormalizeVector(vector), dataGet.DenseEmbeddings[key])
 		assert.NoError(v.T(), err)
 		assert.LessOrEqual(v.T(), float32(0.00001), cosineSimilarityScore)
 	}
@@ -127,7 +128,7 @@ func (v *VectorDBTestSuite) Test002ManageSingleData() {
 func (v *VectorDBTestSuite) Test003ManageBatchData() {
 
 	// create test collection inside vector db
-	err := v.VectorDBConnector.CreateCollection(v.T().Context(), v.TestCollection)
+	err := v.VectorDBConnector.CreateCollection(v.T().Context(), &v.TestCollection)
 	assert.NoError(v.T(), err)
 
 	// create bulk mock test data
@@ -166,8 +167,8 @@ func (v *VectorDBTestSuite) Test003ManageBatchData() {
 
 		// qdrant vector being autonormalized if using COSINE
 		for key, vector := range data.DenseEmbeddings {
-			cosineSimilarityScore, err := qdrant.CosineSimilarity(
-				qdrant.NormalizeVector(vector), dataGet.DenseEmbeddings[key])
+			cosineSimilarityScore, err := vectordb.CosineSimilarity(
+				vectordb.NormalizeVector(vector), dataGet.DenseEmbeddings[key])
 			assert.NoError(v.T(), err)
 			assert.LessOrEqual(v.T(), float32(0.00001), cosineSimilarityScore)
 		}
@@ -200,7 +201,7 @@ func (v *VectorDBTestSuite) Test003ManageBatchData() {
 func (v *VectorDBTestSuite) Test004ManageSinglePartialData() {
 
 	// create test collection inside vector db
-	err := v.VectorDBConnector.CreateCollection(v.T().Context(), v.TestCollection)
+	err := v.VectorDBConnector.CreateCollection(v.T().Context(), &v.TestCollection)
 	assert.NoError(v.T(), err)
 
 	dataKey := uuid.New().String()
@@ -237,8 +238,8 @@ func (v *VectorDBTestSuite) Test004ManageSinglePartialData() {
 		normalizeSparseEmbeddingsMap(dataGet.SparseEmbeddings))
 
 	for key, vector := range dataDense.DenseEmbeddings {
-		cosineSimilarityScore, err := qdrant.CosineSimilarity(
-			qdrant.NormalizeVector(vector), dataGet.DenseEmbeddings[key])
+		cosineSimilarityScore, err := vectordb.CosineSimilarity(
+			vectordb.NormalizeVector(vector), dataGet.DenseEmbeddings[key])
 		assert.NoError(v.T(), err)
 		assert.LessOrEqual(v.T(), float32(0.00001), cosineSimilarityScore)
 	}
@@ -261,7 +262,7 @@ func (v *VectorDBTestSuite) Test004ManageSinglePartialData() {
 func (v *VectorDBTestSuite) Test005ManageBatchPartialData() {
 
 	// create test collection inside vector db
-	err := v.VectorDBConnector.CreateCollection(v.T().Context(), v.TestCollection)
+	err := v.VectorDBConnector.CreateCollection(v.T().Context(), &v.TestCollection)
 	assert.NoError(v.T(), err)
 
 	// create bulk mock test data
@@ -304,8 +305,8 @@ func (v *VectorDBTestSuite) Test005ManageBatchPartialData() {
 			normalizeSparseEmbeddingsMap(dataGet.SparseEmbeddings))
 
 		for key, vector := range dataDense[index].DenseEmbeddings {
-			cosineSimilarityScore, err := qdrant.CosineSimilarity(
-				qdrant.NormalizeVector(vector),
+			cosineSimilarityScore, err := vectordb.CosineSimilarity(
+				vectordb.NormalizeVector(vector),
 				dataGet.DenseEmbeddings[key])
 			assert.NoError(v.T(), err)
 			assert.LessOrEqual(v.T(), float32(0.00001), cosineSimilarityScore)

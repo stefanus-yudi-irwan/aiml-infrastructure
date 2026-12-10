@@ -23,79 +23,11 @@ func (v *VectorDBConnectorConfig) Validate() error {
 	return nil
 }
 
-type IndexType string
-
-const (
-	HNSW IndexType = "HNSW"
-	FLAT IndexType = "FLAT"
-)
-
-var RegisteredIndexType = map[IndexType]struct{}{
-	HNSW: {},
-	FLAT: {},
-}
-
-type DistanceType string
-
-const (
-	COSINE DistanceType = "COSINE"
-	L2     DistanceType = "L2"
-	IP     DistanceType = "IP"
-)
-
-var RegisteredDistanceType = map[DistanceType]struct{}{
-	COSINE: {},
-	L2:     {},
-	IP:     {},
-}
-
-type VectorType string
-
-const (
-	VECTOR_FLOAT32 VectorType = "FLOAT32"
-	VECTOR_FLOAT64 VectorType = "FLOAT64"
-)
-
-var RegisteredVectorType = map[VectorType]struct{}{
-	VECTOR_FLOAT32: {},
-	VECTOR_FLOAT64: {},
-}
-
-const (
-	HNSW_M_SMALL  = 16
-	HNSW_M_MEDIUM = 24
-	HNSW_M_LARGE  = 32
-	HNSW_M_JUMBO  = 40
-)
-
-const (
-	HNSW_EF_CONSTRUCTION_SMALL  = 100
-	HNSW_EF_CONSTRUCTION_MEDIUM = 200
-	HNSW_EF_CONSTRUCTION_LARGE  = 300
-	HNSW_EF_CONSTRUCTION_JUMBO  = 400
-)
-
-const (
-	HNSW_EF_RUNTIME_SMALL  = 10
-	HNSW_EF_RUNTIME_MEDIUM = 20
-	HNSW_EF_RUNTIME_LARGE  = 50
-	HNSW_EF_RUNTIME_JUMBO  = 100
-)
-
-type FieldType string
-
-const (
-	FieldTypeVector  FieldType = "VECTOR"
-	FieldTypeTag     FieldType = "TAG"
-	FieldTypeText    FieldType = "TEXT"
-	FieldTypeNumeric FieldType = "NUMERIC"
-	FieldTypeGeo     FieldType = "GEO"
-)
-
 type CollectionConfig struct {
-	Name            string
-	EmbeddingFields []*EmbeddingFieldConfig
-	DataFields      []*DataFieldConfig
+	Name                  string
+	SparseEmbeddingFields []*SparseEmbeddingFieldConfig
+	DenseEmbeddingFields  []*DenseEmbeddingFieldConfig
+	DataFields            []*DataFieldConfig
 }
 
 func (c *CollectionConfig) Validate() error {
@@ -104,11 +36,11 @@ func (c *CollectionConfig) Validate() error {
 		return errors.New("collection name cannot be empty")
 	}
 
-	if c.EmbeddingFields == nil {
+	if c.DenseEmbeddingFields == nil {
 		return errors.New("embedding field need to have configuration")
 	}
 
-	for _, embeddingField := range c.EmbeddingFields {
+	for _, embeddingField := range c.DenseEmbeddingFields {
 		if err := embeddingField.Validate(); err != nil {
 			return err
 		}
@@ -151,9 +83,14 @@ func (c CollectionConfig) CreateCollectionQuery() []interface{} {
 		"SCHEMA",
 	}
 
-	for _, field := range c.EmbeddingFields {
+	for _, field := range c.DenseEmbeddingFields {
 		collectionQuery = append(collectionQuery, field.CreateVectorFieldQuery()...)
 	}
+
+	// SparseEmbeddingFields are intentionally not added to the index schema:
+	// RediSearch has no sparse vector type, and indexing the JSON object
+	// {indices, values, length} as TEXT makes the whole document fail to index.
+	// The sparse embeddings are still stored in the JSON document and returned by GetByID.
 
 	for _, field := range c.DataFields {
 		switch field.Type {
@@ -171,7 +108,7 @@ func (c CollectionConfig) CreateCollectionQuery() []interface{} {
 	return collectionQuery
 }
 
-type EmbeddingFieldConfig struct {
+type DenseEmbeddingFieldConfig struct {
 	Name       string
 	DataType   VectorType
 	Dimension  int
@@ -181,7 +118,7 @@ type EmbeddingFieldConfig struct {
 	HNSW       *HNSWConfig
 }
 
-func (v *EmbeddingFieldConfig) Validate() error {
+func (v *DenseEmbeddingFieldConfig) Validate() error {
 	if v.Dimension < 0 {
 		return errors.New("dimension cannot be less than 0")
 	}
@@ -207,7 +144,7 @@ func (v *EmbeddingFieldConfig) Validate() error {
 	return nil
 }
 
-func (v *EmbeddingFieldConfig) CreateVectorFieldQuery() []interface{} {
+func (v *DenseEmbeddingFieldConfig) CreateVectorFieldQuery() []interface{} {
 	var vectorFieldQuery []interface{}
 
 	vectorFieldQuery = append(vectorFieldQuery,
@@ -428,4 +365,15 @@ func (t *GeoFieldConfig) CreateGeoFieldQuery() []interface{} {
 	}
 
 	return geoFieldQuery
+}
+
+type SparseEmbeddingFieldConfig struct {
+	Name string
+}
+
+func (s *SparseEmbeddingFieldConfig) Validate() error {
+	if s.Name == "" {
+		return errors.New("sparse embedding field name cannot be empty")
+	}
+	return nil
 }

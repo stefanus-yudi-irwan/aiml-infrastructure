@@ -14,10 +14,11 @@ import (
 )
 
 type VectorDBConnector struct {
-	client *pgxpool.Pool
+	client     *pgxpool.Pool
+	schemaName string
 }
 
-func NewVectorDBConnector(config VectorDBConnectorConfig) (*VectorDBConnector, error) {
+func NewVectorDBConnector(config *VectorDBConnectorConfig) (*VectorDBConnector, error) {
 
 	dsn := fmt.Sprintf(
 		"postgres://%s:%s@%s:%d/%s?sslmode=%s",
@@ -61,16 +62,6 @@ func (v *VectorDBConnector) error(err error, method string, params ...interface{
 	return fmt.Errorf("VectorDBConnector.(%v)(%v) %w", method, params, err)
 }
 
-func (v *VectorDBConnector) CreateVectorExtension(ctx context.Context) error {
-	_, err := v.client.Exec(ctx, `CREATE EXTENSION IF NOT EXISTS vector`)
-	if err != nil {
-		return v.error(err,
-			"CreateVectorExtension-001",
-			fmt.Errorf("failed to create vector extension: %w", err))
-	}
-	return nil
-}
-
 func (v *VectorDBConnector) Ping(ctx context.Context) error {
 	if err := v.client.Ping(ctx); err != nil {
 		return v.error(err,
@@ -79,20 +70,27 @@ func (v *VectorDBConnector) Ping(ctx context.Context) error {
 	return nil
 }
 
-func (v *VectorDBConnector) CreateCollection(ctx context.Context, collectionConfig CollectionConfig) error {
-	collectionQuery, err := createCollectionQuery(collectionConfig)
+func (v *VectorDBConnector) CreateCollection(ctx context.Context, collectionConfig vectordb.ICollectionConfig) error {
+	config, err := collectionConfigAssertion(collectionConfig)
+	if err != nil {
+		return v.error(err,
+			"CreateCollection-001")
+	}
+
+	var collectionQuery string
+	v.schemaName, collectionQuery, err = createCollectionQuery(*config)
 
 	if err != nil {
 		return v.error(err,
-			"CreateCollection-001",
+			"CreateCollection-002",
 			"fail to create collection query")
 	}
 
 	_, err = v.client.Exec(ctx, collectionQuery)
 	if err != nil {
 		return v.error(err,
-			"CreateCollection-001",
-			fmt.Sprintf("fail to create collection: %s", collectionConfig.Name))
+			"CreateCollection-003",
+			fmt.Sprintf("fail to create collection: %s", config.Name))
 	}
 
 	return nil
@@ -152,13 +150,17 @@ func (v *VectorDBConnector) DeleteCollection(ctx context.Context, collection str
 	return nil
 }
 
-func (v *VectorDBConnector) FlushAll(ctx context.Context, collection string) error {
-	schemaCollection := strings.Split(collection, ".")
+func (v *VectorDBConnector) FlushAll(ctx context.Context) error {
+
+	if v.schemaName == "" {
+		return v.error(fmt.Errorf("schema name is not set"), "FlushAll-001", "schema name is required to flush all collections")
+	}
+
 	query := fmt.Sprintf(`
 		SELECT tablename
 		FROM pg_tables
 		WHERE schemaname = '%s'
-	`, schemaCollection[0])
+	`, v.schemaName)
 
 	rows, err := v.client.Query(ctx, query)
 	if err != nil {
@@ -183,7 +185,7 @@ func (v *VectorDBConnector) FlushAll(ctx context.Context, collection string) err
 	for _, collection := range collections {
 		query := fmt.Sprintf(
 			`DROP TABLE IF EXISTS %s`,
-			pgx.Identifier{"public", collection}.Sanitize(),
+			pgx.Identifier{v.schemaName, collection}.Sanitize(),
 		)
 
 		if _, err := v.client.Exec(ctx, query); err != nil {
@@ -733,7 +735,8 @@ func (v *VectorDBConnector) GetByID(ctx context.Context, collection string, id s
 			)
 		}
 	}
-	normalizeMetadata(data.Metadata)
+
+	vectordb.NormalizeMetadata(data.Metadata)
 
 	return data, nil
 }
@@ -758,14 +761,6 @@ func (v *VectorDBConnector) CountVector(ctx context.Context, collection string) 
 	}
 
 	return count, nil
-}
-
-func (v *VectorDBConnector) Close() error {
-	if v.client != nil {
-		v.client.Close()
-	}
-
-	return nil
 }
 
 func (v *VectorDBConnector) IsKeyExists(ctx context.Context, collection string, dataID string) (bool, error) {
@@ -793,4 +788,24 @@ func (v *VectorDBConnector) IsKeyExists(ctx context.Context, collection string, 
 	}
 
 	return exists, nil
+}
+
+func (v *VectorDBConnector) Close() error {
+	if v.client != nil {
+		v.client.Close()
+	}
+
+	return nil
+}
+
+// method outside of the VectorDBConnector interface
+
+func (v *VectorDBConnector) CreateVectorExtension(ctx context.Context) error {
+	_, err := v.client.Exec(ctx, `CREATE EXTENSION IF NOT EXISTS vector`)
+	if err != nil {
+		return v.error(err,
+			"CreateVectorExtension-001",
+			fmt.Errorf("failed to create vector extension: %w", err))
+	}
+	return nil
 }

@@ -11,16 +11,11 @@ import (
 	"github.com/milvus-io/milvus/client/v2/milvusclient"
 )
 
-type milvusData struct {
-	ID       string    `milvus:"name:id;PRIMARY_KEY"`
-	Vector   []float32 `milvus:"name:vector;DIM:128"`
-	Metadata []byte    `milvus:"name:metadata"`
-}
 type VectorDBConnector struct {
 	client *milvusclient.Client
 }
 
-func NewVectorDBConnector(config VectorDBConnectorConfig) (*VectorDBConnector, error) {
+func NewVectorDBConnector(config *VectorDBConnectorConfig) (*VectorDBConnector, error) {
 	client, err := milvusclient.New(context.Background(),
 		&milvusclient.ClientConfig{
 			Address: config.Address,
@@ -47,17 +42,23 @@ func (v *VectorDBConnector) Ping(ctx context.Context) error {
 	return nil
 }
 
-func (v *VectorDBConnector) CreateCollection(ctx context.Context, config CollectionConfig) error {
-	collectionOption, err := createCollectionOption(config)
+func (v *VectorDBConnector) CreateCollection(ctx context.Context, collectionConfig vectordb.ICollectionConfig) error {
+	config, err := collectionConfigAssertion(collectionConfig)
 	if err != nil {
 		return v.error(err,
-			"CreateCollection-001",
+			"CreateCollection-001")
+	}
+
+	collectionOption, err := createCollectionOption(*config)
+	if err != nil {
+		return v.error(err,
+			"CreateCollection-002",
 			fmt.Sprintf("failed to create collection option for collection %q", config.Name))
 	}
 
 	if err := v.client.CreateCollection(ctx, collectionOption); err != nil {
 		return v.error(err,
-			"CreateCollection-002",
+			"CreateCollection-003",
 			fmt.Sprintf("failed to create collection %q", config.Name))
 	}
 
@@ -65,7 +66,7 @@ func (v *VectorDBConnector) CreateCollection(ctx context.Context, config Collect
 	for _, field := range config.DenseEmbeddingFields {
 		if err := v.CreateDenseIndex(ctx, config.Name, field); err != nil {
 			return v.error(err,
-				"CreateCollection-003",
+				"CreateCollection-004",
 				fmt.Sprintf("failed to create dense vector index for collection %q and field %q", config.Name, field.Name))
 		}
 	}
@@ -74,131 +75,9 @@ func (v *VectorDBConnector) CreateCollection(ctx context.Context, config Collect
 	for _, field := range config.SparseEmbeddingFields {
 		if err := v.CreateSparseIndex(ctx, config.Name, field); err != nil {
 			return v.error(err,
-				"CreateCollection-004",
+				"CreateCollection-005",
 				fmt.Sprintf("failed to create sparse vector index for collection %q and field %q", config.Name, field.Name))
 		}
-	}
-
-	return nil
-}
-
-func (v *VectorDBConnector) CreateDenseIndex(ctx context.Context, collectionName string, config *DenseEmbeddingFieldConfig) error {
-	denseIndex, err := createDenseIndex(config)
-	if err != nil {
-		return v.error(
-			err,
-			"CreateDenseIndex-001",
-			fmt.Sprintf(
-				"failed to configure index for collection %q and field %q",
-				collectionName,
-				config.Name,
-			),
-		)
-	}
-
-	task, err := v.client.CreateIndex(ctx,
-		milvusclient.NewCreateIndexOption(collectionName,
-			string(config.Name),
-			denseIndex,
-		).WithIndexName(
-			fmt.Sprintf("%s_%s_%s_index",
-				collectionName,
-				config.Name,
-				config.Index,
-			),
-		),
-	)
-
-	if err != nil {
-		return v.error(err,
-			"CreateDenseIndex-002",
-			fmt.Sprintf(
-				"failed to create index for collection %q and field %q",
-				collectionName,
-				config.Name,
-			),
-		)
-	}
-
-	if err := task.Await(ctx); err != nil {
-		return v.error(err,
-			"CreateDenseIndex-003",
-			fmt.Sprintf(
-				"failed to build index for collection %q and field %q",
-				collectionName,
-				config.Name,
-			),
-		)
-	}
-
-	return nil
-}
-
-func (v *VectorDBConnector) CreateSparseIndex(ctx context.Context, collectionName string, config *SparseEmbeddingFieldConfig) error {
-
-	sparseIndex, err := createSparseIndex(config)
-	if err != nil {
-		return v.error(err,
-			"CreateSparseIndex-001",
-			fmt.Sprintf(
-				"failed to configure sparse index for collection %q and field %q",
-				collectionName,
-				config.Name,
-			),
-		)
-	}
-
-	task, err := v.client.CreateIndex(ctx,
-		milvusclient.NewCreateIndexOption(collectionName,
-			string(config.Name),
-			sparseIndex,
-		).WithIndexName(
-			fmt.Sprintf("%s_%s_%s_index",
-				collectionName,
-				config.Name,
-				config.Index,
-			),
-		),
-	)
-
-	if err != nil {
-		return v.error(err,
-			"CreateSparseIndex-002",
-			fmt.Sprintf(
-				"failed to create sparse index for collection %q and field %q",
-				collectionName,
-				config.Name,
-			),
-		)
-	}
-
-	if err := task.Await(ctx); err != nil {
-		return v.error(err,
-			"CreateSparseIndex-003",
-			fmt.Sprintf(
-				"failed to build sparse index for collection %q and field %q",
-				collectionName,
-				config.Name,
-			),
-		)
-	}
-
-	return nil
-}
-
-func (v *VectorDBConnector) LoadCollection(ctx context.Context, name string) error {
-	task, err := v.client.LoadCollection(ctx,
-		milvusclient.NewLoadCollectionOption(name))
-	if err != nil {
-		return v.error(err,
-			"LoadCollection-001",
-			fmt.Sprintf("failed to load collection %q", name))
-	}
-
-	if err := task.Await(ctx); err != nil {
-		return v.error(err,
-			"LoadCollection-002",
-			fmt.Sprintf("failed to load collection %q", name))
 	}
 
 	return nil
@@ -617,7 +496,7 @@ func (v *VectorDBConnector) GetByID(ctx context.Context, collection string, data
 				)
 			}
 
-			normalizeMetadata(metadata)
+			vectordb.NormalizeMetadata(metadata)
 
 			data.Metadata = metadata
 		}
@@ -687,13 +566,33 @@ func (v *VectorDBConnector) IsKeyExists(ctx context.Context, collection string, 
 	return field.Len() > 0, nil
 }
 
-func (v *VectorDBConnector) Close(ctx context.Context) error {
-	err := v.client.Close(ctx)
+func (v *VectorDBConnector) Close() error {
+	err := v.client.Close(context.Background())
 	if err != nil {
 		return v.error(err,
 			"Close-001",
 			"error to close connection")
 	}
+	return nil
+}
+
+// method outside of the VectorDBConnector interface
+
+func (v *VectorDBConnector) LoadCollection(ctx context.Context, name string) error {
+	task, err := v.client.LoadCollection(ctx,
+		milvusclient.NewLoadCollectionOption(name))
+	if err != nil {
+		return v.error(err,
+			"LoadCollection-001",
+			fmt.Sprintf("failed to load collection %q", name))
+	}
+
+	if err := task.Await(ctx); err != nil {
+		return v.error(err,
+			"LoadCollection-002",
+			fmt.Sprintf("failed to load collection %q", name))
+	}
+
 	return nil
 }
 
@@ -705,5 +604,109 @@ func (v *VectorDBConnector) ReleaseCollection(ctx context.Context, collection st
 			"ReleaseCollection-001",
 			fmt.Sprintf("failed to release collection %q", collection))
 	}
+	return nil
+}
+
+func (v *VectorDBConnector) CreateDenseIndex(ctx context.Context, collectionName string, config *DenseEmbeddingFieldConfig) error {
+	denseIndex, err := createDenseIndex(config)
+	if err != nil {
+		return v.error(
+			err,
+			"CreateDenseIndex-001",
+			fmt.Sprintf(
+				"failed to configure index for collection %q and field %q",
+				collectionName,
+				config.Name,
+			),
+		)
+	}
+
+	task, err := v.client.CreateIndex(ctx,
+		milvusclient.NewCreateIndexOption(collectionName,
+			string(config.Name),
+			denseIndex,
+		).WithIndexName(
+			fmt.Sprintf("%s_%s_%s_index",
+				collectionName,
+				config.Name,
+				config.Index,
+			),
+		),
+	)
+
+	if err != nil {
+		return v.error(err,
+			"CreateDenseIndex-002",
+			fmt.Sprintf(
+				"failed to create index for collection %q and field %q",
+				collectionName,
+				config.Name,
+			),
+		)
+	}
+
+	if err := task.Await(ctx); err != nil {
+		return v.error(err,
+			"CreateDenseIndex-003",
+			fmt.Sprintf(
+				"failed to build index for collection %q and field %q",
+				collectionName,
+				config.Name,
+			),
+		)
+	}
+
+	return nil
+}
+
+func (v *VectorDBConnector) CreateSparseIndex(ctx context.Context, collectionName string, config *SparseEmbeddingFieldConfig) error {
+
+	sparseIndex, err := createSparseIndex(config)
+	if err != nil {
+		return v.error(err,
+			"CreateSparseIndex-001",
+			fmt.Sprintf(
+				"failed to configure sparse index for collection %q and field %q",
+				collectionName,
+				config.Name,
+			),
+		)
+	}
+
+	task, err := v.client.CreateIndex(ctx,
+		milvusclient.NewCreateIndexOption(collectionName,
+			string(config.Name),
+			sparseIndex,
+		).WithIndexName(
+			fmt.Sprintf("%s_%s_%s_index",
+				collectionName,
+				config.Name,
+				config.Index,
+			),
+		),
+	)
+
+	if err != nil {
+		return v.error(err,
+			"CreateSparseIndex-002",
+			fmt.Sprintf(
+				"failed to create sparse index for collection %q and field %q",
+				collectionName,
+				config.Name,
+			),
+		)
+	}
+
+	if err := task.Await(ctx); err != nil {
+		return v.error(err,
+			"CreateSparseIndex-003",
+			fmt.Sprintf(
+				"failed to build sparse index for collection %q and field %q",
+				collectionName,
+				config.Name,
+			),
+		)
+	}
+
 	return nil
 }

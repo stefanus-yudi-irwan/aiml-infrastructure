@@ -1,67 +1,217 @@
 package testsuite
 
-type NamedEntity struct {
-	Text string `json:"text"`
-	Type string `json:"type"`
+import (
+	"aiml-infrastructure/internal/base/vectordb"
+	"math/rand/v2"
+
+	"github.com/google/uuid"
+)
+
+var (
+	TEST_VECTOR_DIMENSION int = 128
+	TEST_CONTENT_LENGTH   int = 3000
+)
+
+func generateTestData(id string) vectordb.Data {
+
+	denseEmbeddings := make(map[vectordb.DenseEmbeddingName][]float32)
+	sparseEmbeddings := make(map[vectordb.SparseEmbeddingName]vectordb.SparseEmbedding)
+
+	denseEmbeddings[vectordb.DenseEmbedding1Name] = generateRandomVector(TEST_VECTOR_DIMENSION)
+	denseEmbeddings[vectordb.DenseEmbedding2Name] = generateRandomVector(TEST_VECTOR_DIMENSION)
+	sparseEmbeddings[vectordb.SparseEmbedding1Name] = vectordb.SparseEmbedding{
+		Indices: generateRandomIndices(TEST_VECTOR_DIMENSION),
+		Values:  generateRandomVector(TEST_VECTOR_DIMENSION),
+		Length:  uint32(TEST_VECTOR_DIMENSION),
+	}
+	sparseEmbeddings[vectordb.SparseEmbedding2Name] = vectordb.SparseEmbedding{
+		Indices: generateRandomIndices(TEST_VECTOR_DIMENSION),
+		Values:  generateRandomVector(TEST_VECTOR_DIMENSION),
+		Length:  uint32(TEST_VECTOR_DIMENSION),
+	}
+
+	return vectordb.Data{
+		ID:               id,
+		DocumentID:       uuid.New().String(),
+		ChunkID:          uuid.New().String(),
+		Content:          generateRandomString(TEST_CONTENT_LENGTH),
+		DenseEmbeddings:  denseEmbeddings,
+		SparseEmbeddings: sparseEmbeddings,
+		Metadata: map[string]interface{}{
+			"person":        []string{"personA", "personB", "personC"},
+			"place":         []string{"placeA", "placeB", "placeC"},
+			"organization":  []string{"orgA", "orgB", "orgC"},
+			"product":       []string{"productA", "productB", "productC"},
+			"event":         []string{"eventA", "eventB", "eventC"},
+			"title":         "titleA",
+			"tags":          []string{"tagsA", "tagsB", "tagsC"},
+			"description":   "descriptionA",
+			"float_data":    1234.567,
+			"boolean_data":  true,
+			"float_array":   []float64{1.0, 2.0, 3.0, 4.0, 5.0},
+			"boolean_array": []bool{true, true, true, false, false},
+		},
+	}
 }
 
-// func GenerateTestData(id string, embeddingLength int, sentenceLength int) vectordb.Data {
-// 	return vectordb.Data{
-// 		ID:         id,
-// 		DocumentID: uuid.New().String(),
-// 		ChunkID:    uuid.New().String(),
-// 		Content:    GenerateRandomParagraph(sentenceLength),
-// 		Embedding:  GenerateRandomEmbedding(embeddingLength),
-// 		Metadata: vectordb.MetadataMap{
-// 			"tags": []string{"finance", "banking"},
-// 			"entities": []NamedEntity{
-// 				{
-// 					Text: "Bank Mandiri",
-// 					Type: "ORGANIZATION",
-// 				},
-// 				{
-// 					Text: "Charles",
-// 					Type: "PERSON",
-// 				},
-// 				{
-// 					Text: "Beach",
-// 					Type: "PLACE",
-// 				},
-// 			},
-// 		},
-// 	}
-// }
+func generateTestDataIdentity(id string) vectordb.Data {
+	return vectordb.Data{
+		ID:         id,
+		DocumentID: uuid.New().String(),
+		ChunkID:    uuid.New().String(),
+		Content:    generateRandomString(TEST_CONTENT_LENGTH),
+	}
+}
 
-// func GenerateRandomEmbedding(length int) []float32 {
-// 	embedding := make([]float32, length)
-// 	for index := range embedding {
-// 		embedding[index] = rand.Float32()
-// 	}
-// 	return embedding
-// }
+func insertDenseEmbeddings(data vectordb.Data) vectordb.Data {
+	denseEmbeddings := make(map[vectordb.DenseEmbeddingName][]float32)
+	denseEmbeddings[vectordb.DenseEmbedding1Name] = generateRandomVector(TEST_VECTOR_DIMENSION)
+	denseEmbeddings[vectordb.DenseEmbedding2Name] = generateRandomVector(TEST_VECTOR_DIMENSION)
 
-// var sentences = []string{
-// 	"Artificial intelligence is increasingly being used to improve business processes.",
-// 	"Machine learning models can analyze large amounts of data and identify useful patterns.",
-// 	"Efficient AI focuses on reducing computational requirements while maintaining acceptable performance.",
-// 	"Vector databases are commonly used to store embeddings for semantic search applications.",
-// 	"Retrieval augmented generation combines information retrieval with large language models.",
-// 	"Organizations need reliable data pipelines to support the deployment of AI applications.",
-// 	"Metadata can be used to filter and organize documents during the retrieval process.",
-// 	"Cloud infrastructure provides scalable resources for deploying machine learning workloads.",
-// 	"Data quality and data governance are important factors in successful AI implementation.",
-// 	"Modern recommendation systems often combine multiple retrieval and ranking techniques.",
-// }
+	return vectordb.Data{
+		ID:              data.ID,
+		DocumentID:      data.DocumentID,
+		ChunkID:         data.ChunkID,
+		Content:         data.Content,
+		DenseEmbeddings: denseEmbeddings,
+	}
+}
 
-// func GenerateRandomParagraph(sentenceCount int) string {
-// 	if sentenceCount <= 0 {
-// 		return ""
-// 	}
+func insertSparseEmbeddings(data vectordb.Data) vectordb.Data {
+	sparseEmbeddings := make(map[vectordb.SparseEmbeddingName]vectordb.SparseEmbedding)
 
-// 	result := make([]string, sentenceCount)
-// 	for index := range result {
-// 		result[index] = sentences[rand.Intn(len(sentences))]
-// 	}
+	sparseEmbeddings[vectordb.SparseEmbedding1Name] = vectordb.SparseEmbedding{
+		Indices: generateRandomIndices(TEST_VECTOR_DIMENSION),
+		Values:  generateRandomVector(TEST_VECTOR_DIMENSION),
+		Length:  uint32(TEST_VECTOR_DIMENSION),
+	}
+	sparseEmbeddings[vectordb.SparseEmbedding2Name] = vectordb.SparseEmbedding{
+		Indices: generateRandomIndices(TEST_VECTOR_DIMENSION),
+		Values:  generateRandomVector(TEST_VECTOR_DIMENSION),
+		Length:  uint32(TEST_VECTOR_DIMENSION),
+	}
 
-// 	return strings.Join(result, " ")
-// }
+	return vectordb.Data{
+		ID:               data.ID,
+		DocumentID:       data.DocumentID,
+		ChunkID:          data.ChunkID,
+		Content:          data.Content,
+		SparseEmbeddings: sparseEmbeddings,
+	}
+}
+
+func insertMetadata(data vectordb.Data) vectordb.Data {
+	return vectordb.Data{
+		ID:         data.ID,
+		DocumentID: data.DocumentID,
+		ChunkID:    data.ChunkID,
+		Content:    data.Content,
+		Metadata: map[string]interface{}{
+			"person":        []string{"personA", "personB", "personC"},
+			"place":         []string{"placeA", "placeB", "placeC"},
+			"organization":  []string{"orgA", "orgB", "orgC"},
+			"product":       []string{"productA", "productB", "productC"},
+			"event":         []string{"eventA", "eventB", "eventC"},
+			"title":         "titleA",
+			"tags":          []string{"tagsA", "tagsB", "tagsC"},
+			"description":   "descriptionA",
+			"float_data":    1234.567,
+			"boolean_data":  true,
+			"float_array":   []float64{1.0, 2.0, 3.0, 4.0, 5.0},
+			"boolean_array": []bool{true, true, true, false, false},
+		},
+	}
+}
+
+func generateBulkTestData(dataID []string) []vectordb.Data {
+
+	bulkData := make([]vectordb.Data, len(dataID))
+
+	for index, id := range dataID {
+		bulkData[index] = generateTestData(id)
+	}
+
+	return bulkData
+}
+
+func generateBulkTestDataIdentity(dataID []string) []vectordb.Data {
+	bulkData := make([]vectordb.Data, len(dataID))
+
+	for index, id := range dataID {
+		bulkData[index] = generateTestDataIdentity(id)
+	}
+
+	return bulkData
+}
+
+func insertBulkDenseEmbeddings(arrayData []vectordb.Data) []vectordb.Data {
+	bulkData := make([]vectordb.Data, len(arrayData))
+
+	for index, data := range arrayData {
+		bulkData[index] = insertDenseEmbeddings(data)
+	}
+
+	return bulkData
+}
+
+func insertBulkSparseEmbeddings(arrayData []vectordb.Data) []vectordb.Data {
+	bulkData := make([]vectordb.Data, len(arrayData))
+
+	for index, data := range arrayData {
+		bulkData[index] = insertSparseEmbeddings(data)
+	}
+
+	return bulkData
+}
+
+func insertBulkMetadata(arrayData []vectordb.Data) []vectordb.Data {
+	bulkData := make([]vectordb.Data, len(arrayData))
+
+	for index, data := range arrayData {
+		bulkData[index] = insertMetadata(data)
+	}
+
+	return bulkData
+}
+
+func generateBulkTestDataID(dataCount int) []string {
+	bulkDataID := make([]string, dataCount)
+
+	for index := 0; index < dataCount; index++ {
+		bulkDataID[index] = uuid.New().String()
+	}
+
+	return bulkDataID
+}
+
+func generateRandomVector(dim int) []float32 {
+	vector := make([]float32, dim)
+
+	for i := range vector {
+		vector[i] = rand.Float32()
+	}
+
+	return vector
+}
+
+func generateRandomIndices(dim int) []uint32 {
+	indices := make([]uint32, dim)
+
+	for i := 0; i < dim; i++ {
+		indices[i] = uint32(i)
+	}
+
+	return indices
+}
+
+func generateRandomString(length int) string {
+	const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+	result := make([]byte, length)
+
+	for i := range result {
+		result[i] = charset[rand.IntN(len(charset))]
+	}
+
+	return string(result)
+}

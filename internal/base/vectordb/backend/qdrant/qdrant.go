@@ -14,7 +14,7 @@ type VectorDBConnector struct {
 	client *qdrant.Client
 }
 
-func NewVectorDBConnector(config VectorDBConnectorConfig) (*VectorDBConnector, error) {
+func NewVectorDBConnector(config *VectorDBConnectorConfig) (*VectorDBConnector, error) {
 	client, err := qdrant.NewClient(&qdrant.Config{
 		Host:                   config.Host,
 		Port:                   config.Port,
@@ -38,12 +38,18 @@ func (v *VectorDBConnector) Ping(ctx context.Context) error {
 	return nil
 }
 
-func (v *VectorDBConnector) CreateCollection(ctx context.Context, collectionConfig CollectionConfig) error {
+func (v *VectorDBConnector) CreateCollection(ctx context.Context, collectionConfig vectordb.ICollectionConfig) error {
+
+	config, err := collectionConfigAssertion(collectionConfig)
+	if err != nil {
+		return v.error(err,
+			"CreateCollection-001")
+	}
 
 	denseVectorConfig := make(map[string]*qdrant.VectorParams)
 	sparseVectorConfig := make(map[string]*qdrant.SparseVectorParams)
 
-	for _, denseEmbeddingField := range collectionConfig.DenseEmbeddingFields {
+	for _, denseEmbeddingField := range config.DenseEmbeddingFields {
 		denseVectorConfig[fmt.Sprintf("%s.%s",
 			vectordb.DenseEmbeddingsColumnName,
 			denseEmbeddingField.Name)] = &qdrant.VectorParams{
@@ -61,36 +67,36 @@ func (v *VectorDBConnector) CreateCollection(ctx context.Context, collectionConf
 		}
 	}
 
-	for _, sparseEmbeddingField := range collectionConfig.SparseEmbeddingFields {
+	for _, sparseEmbeddingField := range config.SparseEmbeddingFields {
 		sparseVectorConfig[fmt.Sprintf("%s.%s",
 			vectordb.SparseEmbeddingsColumnName,
 			sparseEmbeddingField.Name)] = &qdrant.SparseVectorParams{}
 	}
 
 	collection := &qdrant.CreateCollection{
-		CollectionName:      collectionConfig.Name,
+		CollectionName:      config.Name,
 		VectorsConfig:       qdrant.NewVectorsConfigMap(denseVectorConfig),
 		SparseVectorsConfig: qdrant.NewSparseVectorsConfig(sparseVectorConfig),
 	}
 
 	// Optional configuration
-	if collectionConfig.ShardNumber > 0 {
-		collection.ShardNumber = qdrant.PtrOf(collectionConfig.ShardNumber)
+	if config.ShardNumber > 0 {
+		collection.ShardNumber = qdrant.PtrOf(config.ShardNumber)
 	}
-	if collectionConfig.ReplicationFactor > 0 {
-		collection.ReplicationFactor = qdrant.PtrOf(collectionConfig.ReplicationFactor)
+	if config.ReplicationFactor > 0 {
+		collection.ReplicationFactor = qdrant.PtrOf(config.ReplicationFactor)
 	}
-	if collectionConfig.WriteConsistencyFactor > 0 {
-		collection.WriteConsistencyFactor = qdrant.PtrOf(collectionConfig.WriteConsistencyFactor)
+	if config.WriteConsistencyFactor > 0 {
+		collection.WriteConsistencyFactor = qdrant.PtrOf(config.WriteConsistencyFactor)
 	}
 
 	if err := v.client.CreateCollection(ctx, collection); err != nil {
 		return v.error(err,
 			"CreateCollection-001",
-			fmt.Sprintf("fail to craete collection name %s", collectionConfig.Name))
+			fmt.Sprintf("fail to craete collection name %s", config.Name))
 	}
 
-	for _, dataConfig := range collectionConfig.DataFields {
+	for _, dataConfig := range config.DataFields {
 		fieldType, err := toQdrantFieldType(dataConfig.Type)
 		if err != nil {
 			return v.error(err,
@@ -101,7 +107,7 @@ func (v *VectorDBConnector) CreateCollection(ctx context.Context, collectionConf
 
 		_, err = v.client.CreateFieldIndex(ctx,
 			&qdrant.CreateFieldIndexCollection{
-				CollectionName: collectionConfig.Name,
+				CollectionName: config.Name,
 				FieldName:      dataConfig.Name,
 				FieldType:      fieldType,
 			},
@@ -629,11 +635,6 @@ func (v *VectorDBConnector) CountVector(ctx context.Context, collection string) 
 	return int(result), nil
 }
 
-func (v *VectorDBConnector) Close() error {
-	// qdrant client does not expose a close method
-	return nil
-}
-
 func (v *VectorDBConnector) IsKeyExists(ctx context.Context, collection string, dataID string) (bool, error) {
 	result, err := v.client.Get(ctx,
 		&qdrant.GetPoints{
@@ -650,4 +651,9 @@ func (v *VectorDBConnector) IsKeyExists(ctx context.Context, collection string, 
 	}
 
 	return len(result) > 0, nil
+}
+
+func (v *VectorDBConnector) Close() error {
+	// qdrant client does not expose a close method
+	return nil
 }
